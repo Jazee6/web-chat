@@ -159,7 +159,3 @@ bun run test
 ```
 
 Development uses the top-level `vars` of `wrangler.jsonc`, overridden by `.dev.vars`, and the real R2 bucket under the `dev/` prefix. With another environment, prefix the commands with `CLOUDFLARE_ENV=<name>`; `bun run dev:production` and `bun run deploy:production` do that for the example instance.
-
-## Sponsor
-
-[Click Me](https://vuiki.com/sponsor)

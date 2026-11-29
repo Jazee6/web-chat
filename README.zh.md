@@ -159,7 +159,3 @@ bun run test
 ```
 
 开发环境使用 `wrangler.jsonc` 顶层的 `vars`，由 `.dev.vars` 覆盖；使用真实的 R2 桶，对象放在 `dev/` 前缀下。用其他环境时在命令前加 `CLOUDFLARE_ENV=<名字>`，示例实例的 `bun run dev:production` 与 `bun run deploy:production` 就是这样做的。
-
-## 赞助
-
-[Click Me](https://vuiki.com/sponsor)
