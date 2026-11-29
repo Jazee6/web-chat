@@ -33,7 +33,7 @@ describe('Vapid', () => {
 
   it('JWT 的 aud 为推送服务的 origin，签名可用公钥验证；同一服务复用到临近过期', async () => {
     const { d, publicKey, verifyKey } = await keyPair()
-    const vapid = new Vapid(d, publicKey, 'https://chat.jaze.top')
+    const vapid = new Vapid(d, publicKey, 'https://chat.vuiki.com')
     const now = Date.UTC(2026, 8, 29)
     const header = await vapid.authorization('https://fcm.googleapis.com/fcm/send/abc', now)
 
@@ -41,7 +41,7 @@ describe('Vapid', () => {
     expect(k).toBe(publicKey)
     const [h, c, s] = jwt!.split('.') as [string, string, string]
     const claims = JSON.parse(new TextDecoder().decode(fromBase64Url(c)))
-    expect(claims).toEqual({ aud: 'https://fcm.googleapis.com', exp: now / 1000 + 12 * 3600, sub: 'https://chat.jaze.top' })
+    expect(claims).toEqual({ aud: 'https://fcm.googleapis.com', exp: now / 1000 + 12 * 3600, sub: 'https://chat.vuiki.com' })
     const ok = await crypto.subtle.verify(
       { name: 'ECDSA', hash: 'SHA-256' },
       verifyKey,

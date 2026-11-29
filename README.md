@@ -6,7 +6,7 @@ A Telegram-style chat app that runs entirely on the Cloudflare developer platfor
 
 ![Web Chat](./docs/screenshot.png)
 
-Example: https://chat.jaze.top
+Example: https://chat.vuiki.com
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Jazee6/web-chat)
 
@@ -162,4 +162,4 @@ Development uses the top-level `vars` of `wrangler.jsonc`, overridden by `.dev.v
 
 ## Sponsor
 
-[Click Me](https://jaze.top/sponsor)
+[Click Me](https://vuiki.com/sponsor)

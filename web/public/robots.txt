@@ -11,4 +11,4 @@ Disallow: /login
 Disallow: /api/
 Disallow: /ws
 
-Sitemap: https://chat.jaze.top/sitemap.xml
+Sitemap: https://chat.vuiki.com/sitemap.xml

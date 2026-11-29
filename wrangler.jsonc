@@ -1,6 +1,6 @@
 {
   "$schema": "web/node_modules/wrangler/config-schema.json",
-  // 顶层是给别人部署用的模板（Deploy to Cloudflare 按钮与 `bun run deploy`）；chat.jaze.top 的配置在 env.production，
+  // 顶层是给别人部署用的模板（Deploy to Cloudflare 按钮与 `bun run deploy`）；chat.vuiki.com 的配置在 env.production，
   // 用 `bun run deploy:production` 发布。见 docs/adr/0014-template-config-at-top-level.md
   // 静态资源由 web 的 vite 构建产出（@cloudflare/vite-plugin 负责填入目录）
   // 本地开发由 .dev.vars 覆盖 vars 与机密（见 .dev.vars.example 与 README.md）
@@ -49,10 +49,10 @@
   },
   "observability": { "enabled": true },
   "env": {
-    // chat.jaze.top。绑定与 vars 不从顶层继承，逐项写全；name 必须保持 web-chat，否则 Durable Object 的数据对不上
+    // chat.vuiki.com。绑定与 vars 不从顶层继承，逐项写全；name 必须保持 web-chat，否则 Durable Object 的数据对不上
     "production": {
       "name": "web-chat",
-      "routes": [{ "pattern": "chat.jaze.top", "custom_domain": true }],
+      "routes": [{ "pattern": "chat.vuiki.com", "custom_domain": true }],
       "workers_dev": false,
       "preview_urls": false,
       "durable_objects": {
@@ -72,14 +72,14 @@
       ],
       "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "web-chat" }],
       "vars": {
-        "BETTER_AUTH_URL": "https://chat.jaze.top",
+        "BETTER_AUTH_URL": "https://chat.vuiki.com",
         // 开发与生产共用同一个 IdP client，两个回调地址都要在 IdP 登记
-        "OAUTH_DISCOVERY_URL": "https://account.jaze.top/api/auth/.well-known/openid-configuration",
+        "OAUTH_DISCOVERY_URL": "https://account.vuiki.com/api/auth/.well-known/openid-configuration",
         "OAUTH_CLIENT_ID": "sHQuhIyOrRjGkPAsRaKNPMKOcLxIxQzZ",
         "R2_ACCOUNT_ID": "02742d0dc0f623b24977b1e8d7333bea",
         "R2_BUCKET": "web-chat",
         // 开发与生产共用一个桶，见 docs/architecture/05-media.md § 分发
-        "MEDIA_ORIGIN": "https://r2.chat.jaze.top",
+        "MEDIA_ORIGIN": "https://r2.chat.vuiki.com",
         "MEDIA_KEY_PREFIX": "",
         "VAPID_PUBLIC_KEY": "BKQwcINEBruDbVIkGrLbLhfvB50UJB5B4TIZAhYpirVUUOIhclD5KhcsXlXKIFchgn1wS1R5flE1k18t1lVxcJY"
       }

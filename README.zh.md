@@ -6,7 +6,7 @@
 
 ![Web Chat](./docs/screenshot.png)
 
-示例：https://chat.jaze.top
+示例：https://chat.vuiki.com
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Jazee6/web-chat)
 
@@ -162,4 +162,4 @@ bun run test
 
 ## 赞助
 
-[Click Me](https://jaze.top/sponsor)
+[Click Me](https://vuiki.com/sponsor)

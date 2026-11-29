@@ -10,7 +10,7 @@ export function mediaUrl(key: string) {
  * 媒体图片的加载方式：
  * - 一律以 CORS 方式加载。不带 Origin 的响应里没有 Vary: Origin，以 no-cors 方式进了浏览器缓存的图，
  *   查看器再用 fetch 下载时会因为缺少 Access-Control-Allow-Origin 失败
- * - 不带 Referer。jaze.top 区域开着防盗链，Referer 不是本站时 .gif / .jpg / .png 返回 403（开发环境的 localhost 即是）；
+ * - 不带 Referer。vuiki.com 区域开着防盗链，Referer 不是本站时 .gif / .jpg / .png 返回 403（开发环境的 localhost 即是）；
  *   也不必把会话地址发给 CDN
  */
 export const mediaImgProps = { crossOrigin: 'anonymous', referrerPolicy: 'no-referrer' } as const

@@ -40,9 +40,9 @@ describe('findLinks', () => {
 describe('inviteCodeOf', () => {
   const code = `${'A'.repeat(22)}.${'B'.repeat(22)}`
   test('only this app’s /join links with a valid code', () => {
-    expect(inviteCodeOf(new URL(`https://chat.jaze.top/join/${code}`), 'https://chat.jaze.top')).toBe(code)
-    expect(inviteCodeOf(new URL(`https://evil.example/join/${code}`), 'https://chat.jaze.top')).toBeNull()
-    expect(inviteCodeOf(new URL('https://chat.jaze.top/join/nope'), 'https://chat.jaze.top')).toBeNull()
-    expect(inviteCodeOf(new URL(`https://chat.jaze.top/join/${code}/x`), 'https://chat.jaze.top')).toBeNull()
+    expect(inviteCodeOf(new URL(`https://chat.vuiki.com/join/${code}`), 'https://chat.vuiki.com')).toBe(code)
+    expect(inviteCodeOf(new URL(`https://evil.example/join/${code}`), 'https://chat.vuiki.com')).toBeNull()
+    expect(inviteCodeOf(new URL('https://chat.vuiki.com/join/nope'), 'https://chat.vuiki.com')).toBeNull()
+    expect(inviteCodeOf(new URL(`https://chat.vuiki.com/join/${code}/x`), 'https://chat.vuiki.com')).toBeNull()
   })
 })

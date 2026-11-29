@@ -116,7 +116,7 @@ describe('messages.forward', () => {
 })
 
 describe('checkTarget', () => {
-  const ok = (url: string) => checkTarget(url, 'chat.jaze.top')?.href ?? null
+  const ok = (url: string) => checkTarget(url, 'chat.vuiki.com')?.href ?? null
   it('只允许 https 与默认端口的公网域名', () => {
     expect(ok('https://example.com/a?b=1')).toBe('https://example.com/a?b=1')
     expect(ok('http://example.com')).toBeNull()
@@ -137,8 +137,8 @@ describe('checkTarget', () => {
       'https://printer.local/',
       'https://db.internal/',
       'https://intranet/',
-      'https://chat.jaze.top/join/x',
-      'https://r2.chat.jaze.top/m/x',
+      'https://chat.vuiki.com/join/x',
+      'https://r2.chat.vuiki.com/m/x',
     ]) {
       expect(ok(url), url).toBeNull()
     }

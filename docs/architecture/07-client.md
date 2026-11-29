@@ -82,7 +82,7 @@ flowchart TB
 - **草稿**：输入框打开会话时从本地库 `drafts` 恢复一次（连同回复目标，被回复的消息本地没有时只恢复文字），之后其他设备同步来的草稿不覆盖输入框。离开会话（输入框卸载）与页面转入后台时交给同步 Worker：先写本地库并标记未确认，有变化才 `dialogs.update`；服务端确认的值与本地一致才去掉标记，离线时重连后再同步。草稿恢复完成前不保存，免得很快离开时用空草稿覆盖。发出消息时本地草稿随之删除，服务端在发送时也清空，不另行同步。编辑消息时保存的是编辑前暂存的文字。对话列表在没打开的对话上显示 `Draft: …`。
 - **拉黑**：我拉黑了对方时，私聊的输入框换成解除拉黑的底栏；对方被拒绝的发送留在发件箱，标记为发送失败并注明原因（发件箱的 `error` 列）。拉人进群被拒时，表单里指出是谁。
 - **界面**：文案为英文硬编码（不引入 i18n）；只提供深色主题。
-- **介绍页**（`src/landing`，[ADR-0015](../adr/0015-prerendered-landing-page-at-root.md)）：未登录时 `/`（英文）与 `/zh`（中文）显示的开源项目介绍，不属于 SPA。用 React 与应用的组件、主题写成，`vite.config.ts` 的 `landing` 插件在构建后用 `react-dom/server` 渲染成 `en.html`、`zh.html`，样式表沿用应用那份，页面不带 JS（演示会话的动画是纯 CSS，FAQ 是 `<details>`）；开发时由同一插件在 Worker 之前接管 `/` 与 `/zh`。文案集中在 `content.ts`，`llms-full.txt` 也由它与 `public/llms.txt` 生成。canonical、hreflang、`sitemap.xml` 与 OG 图（`public/og-{en,zh}.png`，1200×630）都指向官网 chat.jaze.top：所有部署共用同一份内容。外壳 `index.html` 带 `noindex`。路由切换用 View Transitions API 做共享元素动画（头像 → 资料页）。
+- **介绍页**（`src/landing`，[ADR-0015](../adr/0015-prerendered-landing-page-at-root.md)）：未登录时 `/`（英文）与 `/zh`（中文）显示的开源项目介绍，不属于 SPA。用 React 与应用的组件、主题写成，`vite.config.ts` 的 `landing` 插件在构建后用 `react-dom/server` 渲染成 `en.html`、`zh.html`，样式表沿用应用那份，页面不带 JS（演示会话的动画是纯 CSS，FAQ 是 `<details>`）；开发时由同一插件在 Worker 之前接管 `/` 与 `/zh`。文案集中在 `content.ts`，`llms-full.txt` 也由它与 `public/llms.txt` 生成。canonical、hreflang、`sitemap.xml` 与 OG 图（`public/og-{en,zh}.png`，1200×630）都指向官网 chat.vuiki.com：所有部署共用同一份内容。外壳 `index.html` 带 `noindex`。路由切换用 View Transitions API 做共享元素动画（头像 → 资料页）。
 
 ## 消息列表
 
@@ -176,10 +176,10 @@ flowchart TB
 
 ## 开发与构建
 
-- `@cloudflare/vite-plugin` 以根目录的 `wrangler.jsonc` 为配置，在 workerd 中运行 server：`bun run dev` 一个进程同源提供前端与 API，端口固定为 5173（`BETTER_AUTH_URL`、`/ws` 的 Origin 校验与 IdP 登记的地址都依赖它）。`CLOUDFLARE_ENV` 选择环境：`bun run dev:production` 用 chat.jaze.top 的配置，`bun run dev` 用顶层模板。
+- `@cloudflare/vite-plugin` 以根目录的 `wrangler.jsonc` 为配置，在 workerd 中运行 server：`bun run dev` 一个进程同源提供前端与 API，端口固定为 5173（`BETTER_AUTH_URL`、`/ws` 的 Origin 校验与 IdP 登记的地址都依赖它）。`CLOUDFLARE_ENV` 选择环境：`bun run dev:production` 用 chat.vuiki.com 的配置，`bun run dev` 用顶层模板。
 - 前端也要用的部署配置（`MEDIA_ORIGIN`、`VAPID_PUBLIC_KEY`）由 vite.config.ts 从选中环境的 vars 读出，以虚拟模块 `virtual:deploy` 提供给页面、Web Worker 与 Service Worker，经 `@/lib/deploy` 引用。改了要重新构建。
 - 本地 D1 状态在 `web/.wrangler/state`，首次运行前执行 `bun run --cwd web db:migrate`（用 `env.production` 时前面加 `CLOUDFLARE_ENV=production`）。
-- 部署：先执行 D1 迁移，再构建（产物包含静态资源与 Worker，在 `web/dist`），最后由 `wrangler deploy -c dist/server/wrangler.json` 发布。chat.jaze.top 用 `bun run deploy:production`，`bun run deploy` 发布的是顶层模板。首次部署与之后的发布步骤见 [README](../../README.zh.md#部署)。
+- 部署：先执行 D1 迁移，再构建（产物包含静态资源与 Worker，在 `web/dist`），最后由 `wrangler deploy -c dist/server/wrangler.json` 发布。chat.vuiki.com 用 `bun run deploy:production`，`bun run deploy` 发布的是顶层模板。首次部署与之后的发布步骤见 [README](../../README.zh.md#部署)。
 - 测试：同步状态机中与 I/O 无关的判定（缺口检测、发件箱重发计划、重连退避）是纯函数，用 vitest 单测；其余靠浏览器冒烟。
 
 ## 代码组织

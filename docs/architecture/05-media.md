@@ -212,13 +212,13 @@ R2 里只有密文，见 [06 § 端到端加密](./06-auth-and-security.md#端�
 
 ## 分发
 
-- 桶 `web-chat` 绑定自定义域名 `r2.chat.jaze.top`（var `MEDIA_ORIGIN`，构建时注入前端），公开读取。请求直接命中 Cloudflare CDN，**不调用 Worker，不消耗 Worker 请求额度**，出站流量也免费。
+- 桶 `web-chat` 绑定自定义域名 `r2.chat.vuiki.com`（var `MEDIA_ORIGIN`，构建时注入前端），公开读取。请求直接命中 Cloudflare CDN，**不调用 Worker，不消耗 Worker 请求额度**，出站流量也免费。
 - 对象上传时就带着 `Cache-Control: public, max-age=31536000, immutable`，因为对象写入后永不修改（改动即新键）。不需要额外的 Cache Rules。
 - **删除会让 CDN 缓存失效**（2026-09-29 从单个节点实测）：图片先被缓存（`cf-cache-status: HIT`），删除对象后同一节点立即返回 404（MISS）。其他节点未验证。撤回"让已泄露的地址失效"依赖这一点。
 - **CORS 与缓存**：CDN 把带 `Origin` 的请求与不带的分开缓存，但不带 `Origin` 的响应里没有 `Vary: Origin`。浏览器缓存因此会把 `<img>` 以 no-cors 方式取回的图（没有 `Access-Control-Allow-Origin`）交给之后的 `fetch`，查看器的下载就会失败（已实测）。所以媒体图片一律以 CORS 方式加载（`<img crossOrigin="anonymous">`），这也让以后 Service Worker 缓存的是普通响应而不是不透明响应（Chrome 把每条不透明响应按约 7MB 计入配额）。
-- **防盗链**：jaze.top 区域开着 Scrape Shield 的防盗链，Referer 不是本站域名时 `.gif` / `.jpg` / `.png` 返回 403（`.webp` 不受影响）。线上的 `chat.jaze.top` 可以通过，开发环境的 `localhost` 不行。媒体请求因此一律不带 Referer（`referrerPolicy="no-referrer"`，下载链接 `rel="noreferrer"`）（视频是例外，见 [§ 视频](#视频)），开发与线上行为一致，也不必把会话地址发给 CDN。
+- **防盗链**：vuiki.com 区域开着 Scrape Shield 的防盗链，Referer 不是本站域名时 `.gif` / `.jpg` / `.png` 返回 403（`.webp` 不受影响）。线上的 `chat.vuiki.com` 可以通过，开发环境的 `localhost` 不行。媒体请求因此一律不带 Referer（`referrerPolicy="no-referrer"`，下载链接 `rel="noreferrer"`）（视频是例外，见 [§ 视频](#视频)），开发与线上行为一致，也不必把会话地址发给 CDN。
 - 媒体使用独立的子域名，与应用 Origin 隔离。文件一律带 `Content-Disposition: attachment`，HTML / SVG 等也不会在浏览器里直接打开。
-- **待办**：`X-Content-Type-Options: nosniff` 要在 jaze.top 区域加一条响应头改写规则（Transform Rule），尚未配置，做法见 [09 § 待办（配置）](./09-roadmap.md#待办配置)。
+- **待办**：`X-Content-Type-Options: nosniff` 要在 vuiki.com 区域加一条响应头改写规则（Transform Rule），尚未配置，做法见 [09 § 待办（配置）](./09-roadmap.md#待办配置)。
 - 消息里只存对象键，客户端拼上媒体域名（`web/src/features/media/media-url.ts`）得到地址。
 
 **权衡**：这里的访问控制是"持有键即可访问"（capability URL），与 Telegram 的公开 CDN 文件模型类似。需要更强保密性的内容走第三阶段的秘密聊天：媒体在客户端加密后再上传，R2 里只有密文。
@@ -229,9 +229,9 @@ R2 里只有密文，见 [06 § 端到端加密](./06-auth-and-security.md#端�
 
 | 配置 | 值 |
 | --- | --- |
-| CORS | `http://localhost:5173`、`https://chat.jaze.top` 可以 `GET` / `PUT`；允许的请求头：`content-type`、`content-disposition`、`cache-control` |
+| CORS | `http://localhost:5173`、`https://chat.vuiki.com` 可以 `GET` / `PUT`；允许的请求头：`content-type`、`content-disposition`、`cache-control` |
 | 生命周期 | `pending-expire`：`p/` 下的对象 7 天后删除（生产环境的孤儿清理，见 [§ 孤儿对象](#孤儿对象)；贴纸所在的 `s/` 不受影响，生产环境的贴纸从不删除）；`dev-expire`：`dev/` 下的对象 30 天后删除（已覆盖开发环境的 `dev/p/`）；未完成的 multipart 上传 1 天后中止 |
-| 自定义域名 | `r2.chat.jaze.top`（最低 TLS 1.2） |
+| 自定义域名 | `r2.chat.vuiki.com`（最低 TLS 1.2） |
 | S3 API 令牌 | Object Read & Write，只限这个桶；填入 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` |
 
 - CORS 列表同时决定能不能**看到**图片：媒体 `<img>` 以 CORS 方式加载，不在列表里的 Origin（局域网 IP、`vite preview` 的其他端口、`*.workers.dev`）上传会失败，图片也显示不出来。换地址访问时先把它加进 CORS。
@@ -252,7 +252,7 @@ R2 里只有密文，见 [06 § 端到端加密](./06-auth-and-security.md#端�
 
 ## 客户端缓存
 
-- Service Worker 拦截 `r2.chat.jaze.top` 的请求，缓存优先。只把图片（`<img>` 发出的请求，即预览图、大图与视频的封面）与语音消息的录音（键以 `voice.webm|m4a` 结尾，播放器整个取回）写进 Cache Storage 的 `media`；文件下载走网络，不占缓存；视频不经过 Service Worker（见 [§ 视频](#视频)）。图片以 CORS 方式加载，缓存的是普通响应，离线时下载已缓存的图片也能直接用。
+- Service Worker 拦截 `r2.chat.vuiki.com` 的请求，缓存优先。只把图片（`<img>` 发出的请求，即预览图、大图与视频的封面）与语音消息的录音（键以 `voice.webm|m4a` 结尾，播放器整个取回）写进 Cache Storage 的 `media`；文件下载走网络，不占缓存；视频不经过 Service Worker（见 [§ 视频](#视频)）。图片以 CORS 方式加载，缓存的是普通响应，离线时下载已缓存的图片也能直接用。
 - **按最近使用淘汰**：索引（每张图的大小与最近使用时间）和上限存在 IndexedDB `media-cache` 里，而不是本地 SQLite，因为 SW 用不了 OPFS 上的库。最近使用时间最多每小时更新一次；存入新图后超过上限时，从最久没用的开始删，直到上限的 90%。逻辑在 `features/media/cache.ts`，SW 与标签页共用。
 - **本机设置**（设置 → Storage，不同步）：上限默认 1 GB，可选 256 MB / 1 GB / 4 GB / 不限（不限时仍受浏览器配额约束）；显示用量，可以一键清除。退出登录、清空本地库时一并清除，上限保留。
 - 启动时调用 `navigator.storage.persist()` 申请持久存储。

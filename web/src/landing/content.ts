@@ -3,7 +3,7 @@
 export type Lang = 'en' | 'zh'
 
 /** 介绍页总是指向官网：所有部署共用同一份内容，canonical、hreflang 与 sitemap 都写死这个地址（ADR-0015） */
-export const SITE = 'https://chat.jaze.top'
+export const SITE = 'https://chat.vuiki.com'
 export const REPO = 'https://github.com/Jazee6/web-chat'
 export const DEPLOY_URL = 'https://deploy.workers.cloudflare.com/?url=https://github.com/Jazee6/web-chat'
 

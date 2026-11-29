@@ -10,11 +10,11 @@
 
 ### 环境变量
 
-身份相关的是下面 5 个变量（R2 与推送的变量见 [README § 环境变量](../../README.zh.md#环境变量列表)）。非机密的值放在 `wrangler.jsonc` 的 `vars` 中（顶层是模板，chat.jaze.top 的值在 `env.production`），机密值用 `wrangler secret put` 注入；本地开发时机密与要覆盖的值写在 `.dev.vars` 里（不提交）。开发与生产共用同一个 IdP 客户端。
+身份相关的是下面 5 个变量（R2 与推送的变量见 [README § 环境变量](../../README.zh.md#环境变量列表)）。非机密的值放在 `wrangler.jsonc` 的 `vars` 中（顶层是模板，chat.vuiki.com 的值在 `env.production`），机密值用 `wrangler secret put` 注入；本地开发时机密与要覆盖的值写在 `.dev.vars` 里（不提交）。开发与生产共用同一个 IdP 客户端。
 
 | 变量 | 类型 | 说明 |
 | --- | --- | --- |
-| `BETTER_AUTH_URL` | var | 本应用对外的基础 URL，用于生成回调地址和 IdP 登出后的跳回地址。`env.production` 中是生产地址 `https://chat.jaze.top`，`.dev.vars` 覆盖为本地开发地址 `http://localhost:5173`（vite dev 的固定端口） |
+| `BETTER_AUTH_URL` | var | 本应用对外的基础 URL，用于生成回调地址和 IdP 登出后的跳回地址。`env.production` 中是生产地址 `https://chat.vuiki.com`，`.dev.vars` 覆盖为本地开发地址 `http://localhost:5173`（vite dev 的固定端口） |
 | `BETTER_AUTH_SECRET` | **secret** | better-auth 签名 / 加密 cookie 的密钥（32 字节以上随机值） |
 | `OAUTH_DISCOVERY_URL` | var | IdP 的 OIDC 发现文档地址（`/.well-known/openid-configuration`） |
 | `OAUTH_CLIENT_ID` | var | 在 IdP 注册的客户端 ID |
@@ -155,7 +155,7 @@ Free 套餐的 Worker 每次调用只有 10ms CPU。2026-09-29 部署到 workers
 
 - **CSWSH（跨站 WebSocket 劫持）**：`/ws` 升级时强制检查 `Origin` 与本站一致；better-auth 的会话 cookie（`session_token`、`session_data`）改为 `SameSite=Strict` 作为双保险。OAuth 流程的 state cookie 必须保持默认的 `Lax`：IdP 回调是跨站的顶层跳转，设成 `Strict` 会导致回调时带不上 state cookie，校验失败。
 - **CSRF**：better-auth 自带 Origin 校验（`trustedOrigins`）；本应用自己的写操作端点同样检查 `Origin` / `Sec-Fetch-Site: same-origin`。
-- **CSP**：`default-src 'self'`；`script-src 'self'`（不允许 inline）；`img-src 'self' https://r2.chat.jaze.top {IdP 头像域名} blob:`；`media-src 'self' https://r2.chat.jaze.top blob:`；`connect-src 'self' wss://{host} https://*.r2.cloudflarestorage.com https://r2.chat.jaze.top`（后者用于查看器下载图片）；`form-action 'self' {IdP 域名}`；`require-trusted-types-for 'script'`。**直接启用 Trusted Types**，因为不需要考虑兼容性。
+- **CSP**：`default-src 'self'`；`script-src 'self'`（不允许 inline）；`img-src 'self' https://r2.chat.vuiki.com {IdP 头像域名} blob:`；`media-src 'self' https://r2.chat.vuiki.com blob:`；`connect-src 'self' wss://{host} https://*.r2.cloudflarestorage.com https://r2.chat.vuiki.com`（后者用于查看器下载图片）；`form-action 'self' {IdP 域名}`；`require-trusted-types-for 'script'`。**直接启用 Trusted Types**，因为不需要考虑兼容性。
 - 响应头统一设置 COOP / CORP 和 `Permissions-Policy`；只在需要时向 `camera` / `microphone` 开放权限。
 
 ## 内容安全
