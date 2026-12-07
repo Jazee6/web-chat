@@ -12,7 +12,9 @@ export function useLocalUrls(randomId: number, files: string[]): Map<string, str
     const created: string[] = []
     void Promise.all(
       names.split('\n').map(async (name) => {
-        const url = URL.createObjectURL(await readBlob(randomId, name))
+        const blob = await readBlob(randomId, name)
+        if (cancelled) return [name, ''] as const
+        const url = URL.createObjectURL(blob)
         created.push(url)
         return [name, url] as const
       }),

@@ -6,6 +6,7 @@ import { call, onTopics } from './client'
 
 type LiveQuery = {
   rows: Row[] | undefined
+  active: () => boolean
   subscribe: (listener: () => void) => () => void
   getSnapshot: () => Row[] | undefined
 }
@@ -15,7 +16,7 @@ const cache = new Map<string, LiveQuery>()
 const CACHE_LIMIT = 200
 
 function getLiveQuery(sql: string, params: unknown[], topics: string[]): LiveQuery {
-  const key = JSON.stringify([sql, params])
+  const key = JSON.stringify([sql, params, topics])
   const hit = cache.get(key)
   if (hit) {
     cache.delete(key)
@@ -42,6 +43,7 @@ function getLiveQuery(sql: string, params: unknown[], topics: string[]): LiveQue
 
   const query: LiveQuery = {
     rows: undefined,
+    active: () => listeners.size > 0,
     subscribe(listener) {
       listeners.add(listener)
       if (!unsubscribe) {
@@ -60,10 +62,11 @@ function getLiveQuery(sql: string, params: unknown[], topics: string[]): LiveQue
   }
 
   cache.set(key, query)
+  // 仅淘汰空闲（无活跃订阅者）的最旧缓存，避免驱逐当前页面正在展示的查询引起闪烁
   if (cache.size > CACHE_LIMIT) {
     for (const [k, q] of cache) {
       if (cache.size <= CACHE_LIMIT) break
-      if (q !== query) cache.delete(k)
+      if (q !== query && !q.active()) cache.delete(k)
     }
   }
   return query

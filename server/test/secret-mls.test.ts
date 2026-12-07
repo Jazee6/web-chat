@@ -92,6 +92,7 @@ describe('secret chats with real MLS', () => {
     const b = await createUser()
     const a1 = await device(a.id)
     const b1 = await device(b.id)
+    await ok(a1.c.call('contacts.set', { user_id: b.id, alias: null }))
     const chatId = newSecretChatId(a.id, b.id)
     const pair = parseSecretChatId(chatId)!
 

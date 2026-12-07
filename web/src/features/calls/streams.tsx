@@ -39,7 +39,7 @@ export function StreamVideo({
       autoPlay
       playsInline
       muted={muted}
-      className={cn('bg-black', className)}
+      className={cn('bg-background', className)}
     />
   )
 }

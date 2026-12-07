@@ -37,7 +37,7 @@ if (boot.me) {
   startGroupCalls(boot.me.id)
 }
 // 防止本地库被浏览器在存储压力下清理
-void navigator.storage.persist()
+void navigator.storage?.persist?.()
 
 const router = createAppRouter(boot)
 // 点击通知时，已打开的窗口由 Service Worker 聚焦后告知要打开的会话

@@ -66,9 +66,12 @@ function MoreMenu() {
 
   const doSignOut = async () => {
     setSigningOut(true)
+    // 要等本机数据删完才跳转，可能要几秒；成功后页面直接跳走，不用关
+    const pending = toast.add({ type: 'loading', title: 'Signing out…', timeout: 0 })
     try {
       await signOut()
     } catch {
+      toast.close(pending)
       setSigningOut(false)
       setConfirmOpen(false)
       toast.add({ type: 'error', title: "Couldn't sign out", description: 'Check your connection and try again.' })

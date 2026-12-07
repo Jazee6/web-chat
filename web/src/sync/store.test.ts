@@ -5,6 +5,7 @@ import { MUTE_FOREVER, newSecretChatId, privateChatId, type Dialog, type Message
 import { FORWARD_TARGETS_SQL } from '@/features/chat/forward-targets'
 import { DIALOGS_FROM } from '@/features/dialogs/dialog-list'
 import { IS_UNPLAYED_SQL, NEXT_UNPLAYED_SQL } from '@/features/voice/unplayed'
+import { topics } from './bridge'
 import { Store, intact, migrate, uploadedMedia } from './store'
 
 const sqlite3 = await sqlite3InitModule()
@@ -292,6 +293,30 @@ describe('migrate', () => {
     expect(migrate(db)).toBe(false)
     expect(db.selectValue('SELECT count(*) FROM dialogs')).toBe(1)
     expect(intact(db)).toBe(false)
+  })
+})
+
+describe('tx rollback & per-chat dialog topic', () => {
+  test('事务回滚时不广播变更也不残留脏主题', () => {
+    const seen: string[][] = []
+    const localDb = new sqlite3.oo1.DB(':memory:')
+    migrate(localDb)
+    const s = new Store(localDb, 'me', (t) => seen.push(t))
+    expect(() =>
+      s.tx(() => {
+        s.upsertDialog(dialog())
+        throw new Error('boom')
+      }),
+    ).toThrow('boom')
+    expect(seen).toEqual([])
+    expect(localDb.selectValue('SELECT count(*) FROM dialogs')).toBe(0)
+
+    s.tx(() => s.upsertDialog(dialog()))
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toContain(topics.dialogs)
+    expect(seen[0]).toContain(topics.dialog(CHAT))
+    s.dispose()
+    localDb.close()
   })
 })
 

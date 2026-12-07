@@ -1,5 +1,5 @@
 import { env, SELF } from 'cloudflare:test'
-import { newSecretChatId, sentKey, type Message, type SecretDevice, type Update } from 'shared/protocol'
+import { newSecretChatId, privateChatId, sentKey, type Message, type SecretDevice, type Update } from 'shared/protocol'
 import { describe, expect, it } from 'vitest'
 import { chatWrites, connect, createSession, createUser, eventually, inChat, login, randomId, userWrites, type Client } from './helpers'
 
@@ -31,6 +31,7 @@ async function secretPair() {
   const a1 = await device(a.id)
   const a2 = await device(a.id)
   const b1 = await device(b.id)
+  await a1.call('contacts.set', { user_id: b.id, alias: null })
   const prepared = await a1.call('secrets.prepare', { user_id: b.id })
   if (!prepared.ok) throw new Error(prepared.e)
   const adds: SecretDevice[] = prepared.r.key_packages.map(({ user_id, device_id }) => ({ user_id, device_id }))
@@ -46,6 +47,7 @@ describe('secrets.publish / keys / prepare', () => {
     const a = await createUser()
     const b = await createUser()
     const a1 = await device(a.id, 0)
+    await a1.call('contacts.set', { user_id: b.id, alias: null })
     const b1 = await connect(b.id, await createSession(b.id))
     const before = await userWrites(b.id)
     await b1.call('secrets.publish', { replace: false, key_packages: [kp('1')], last_resort: kp('last') })
@@ -61,10 +63,16 @@ describe('secrets.publish / keys / prepare', () => {
     }
   })
 
-  it('对方没有设备上传过时 no_keys；拉黑时 blocked；不能对自己', async () => {
+  it('对方不是联系人时 forbidden；没有设备上传过时 no_keys；拉黑时 blocked；不能对自己', async () => {
     const a = await createUser()
     const b = await createUser()
     const a1 = await device(a.id)
+    expect(await a1.call('secrets.prepare', { user_id: b.id })).toEqual({ ok: false, e: 'forbidden' })
+    expect(await a1.call('secrets.create', { chat_id: newSecretChatId(a.id, b.id), random_id: 1, welcome: b64('w'), adds: [] })).toEqual({
+      ok: false,
+      e: 'forbidden',
+    })
+    await a1.call('contacts.set', { user_id: b.id, alias: null })
     expect(await a1.call('secrets.prepare', { user_id: b.id })).toEqual({ ok: false, e: 'no_keys' })
     expect(await a1.call('secrets.prepare', { user_id: a.id })).toEqual({ ok: false, e: 'bad_request' })
     const b1 = await device(b.id)
@@ -79,6 +87,7 @@ describe('secrets.publish / keys / prepare', () => {
     const a = await createUser()
     const b = await createUser()
     const a1 = await device(a.id)
+    await a1.call('contacts.set', { user_id: b.id, alias: null })
     const expired = await createSession(b.id, { expiresAt: Date.now() - 1000 })
     const old = await connect(b.id, expired)
     await old.call('secrets.publish', { replace: false, key_packages: [kp('x')], last_resort: kp('y') })
@@ -123,6 +132,7 @@ describe('secrets.create', () => {
     const c = await createUser()
     const a1 = await device(a.id)
     const b1 = await device(b.id)
+    await a1.call('contacts.set', { user_id: b.id, alias: null })
     expect(await a1.call('secrets.create', { chat_id: newSecretChatId(b.id, c.id), random_id: 1, welcome: b64('w'), adds: [] })).toEqual({
       ok: false,
       e: 'forbidden',
@@ -311,5 +321,33 @@ describe('删除秘密聊天', () => {
     expect(await a1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({ ok: false, e: 'not_found' })
     expect(await a1.call('sync.chat', { chat_id: chatId, pts: 0, limit: 10 })).toEqual({ ok: false, e: 'forbidden' })
     expect(await a1.call('dialogs.delete', { chat_id: chatId })).toEqual({ ok: false, e: 'not_found' })
+  })
+})
+
+describe('删除秘密聊天：释放槽位失败后重试', () => {
+  it('第一次释放私聊上的槽位失败，重试时再释放一次，之后双方还能重新开始秘密聊天', async () => {
+    const { a, b, b1, chatId } = await secretPair()
+    const pairChatId = privateChatId(a.id, b.id)
+    expect(await inChat(pairChatId, (o) => (o as unknown as { secretSlot: string | null }).secretSlot)).toBe(chatId)
+
+    // 让这一次的 releaseSecretSlot 失败
+    const saved: { env?: unknown } = {}
+    await inChat(chatId, (o) => {
+      const self = o as unknown as { env: { CHAT: unknown } }
+      saved.env = self.env
+      self.env = {
+        ...self.env,
+        CHAT: { getByName: () => ({ releaseSecretSlot: () => Promise.reject(new Error('overloaded')) }) },
+      }
+    })
+    const first = await b1.call('dialogs.delete', { chat_id: chatId })
+    expect(first.ok).toBe(false)
+    expect(await inChat(pairChatId, (o) => (o as unknown as { secretSlot: string | null }).secretSlot)).toBe(chatId)
+    await inChat(chatId, (o) => {
+      ;(o as unknown as { env: unknown }).env = saved.env
+    })
+
+    expect(await b1.call('dialogs.delete', { chat_id: chatId })).toEqual({ ok: true, r: null })
+    expect(await inChat(pairChatId, (o) => (o as unknown as { secretSlot: string | null }).secretSlot)).toBeNull()
   })
 })

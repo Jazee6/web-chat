@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/toast'
 import { openCamera, type Camera } from '@/features/av/camera'
 import { openMicrophone, type Microphone } from '@/features/av/microphone'
 import { inPip } from '@/features/pip/pip'
+import { pause as pauseVoice } from '@/features/voice/player'
 import { blockReload } from '@/lib/reload'
 import { call as op, onCall, onCallSignal, onReady, OpFailure } from '@/sync/client'
 import { CallError, callErrorText, deflate, inflate, stopStream } from './common'
@@ -87,14 +88,13 @@ function set(patch: Partial<CallView>) {
   for (const listener of listeners) listener()
 }
 
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
 export function useCall(): CallView {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-    () => view,
-  )
+  return useSyncExternalStore(subscribe, () => view)
 }
 
 // ---------- 本标签页的连接 ----------
@@ -117,6 +117,8 @@ let lingerTimer: ReturnType<typeof setTimeout> | undefined
 let owner = false
 /** 连接建好之前到达的信令（被叫方接听后，主叫方的 offer 可能先于接听的结果到达） */
 let queued: Signal[] = []
+/** 串行化入站信令的解压与处理，避免连续信令乱序到达打乱 SDP 状态机 */
+let signalChain: Promise<void> = Promise.resolve()
 
 const isCaller = () => view.call?.caller_id === me
 
@@ -126,7 +128,13 @@ export function startCalls(userId: string) {
   me = userId
   onCall(onCallState)
   onCallSignal((callId, data) => {
-    if (view.call?.call_id === callId) void unpack(data).then(onSignal)
+    signalChain = signalChain
+      .then(async () => {
+        if (view.call?.call_id !== callId) return
+        const sig = await unpack(data)
+        if (view.call?.call_id === callId) await onSignal(sig)
+      })
+      .catch((e: unknown) => console.warn('call signal failed', e))
   })
   // 换了同步 Worker：告诉它通话在本标签页。新 Worker 向服务端问过之前不知道有通话，
   // 这时的"没有通话"不算数，等它问过以后广播的结果
@@ -191,6 +199,7 @@ function onCallState(call: Call | null, _tab: string | null) {
 /** 呼叫私聊对象；必须在用户操作里调用（取麦克风要授权）。relay：对方不是我的联系人，只走中继 */
 export async function startCall(chatId: string, peerId: string, relay: boolean): Promise<void> {
   if (view.phase !== 'idle' && view.phase !== 'ended') return
+  pauseVoice()
   clearTimeout(lingerTimer)
   const callId = randomToken()
   set({ ...IDLE, phase: 'outgoing', peerId, call: { call_id: callId, chat_id: chatId, caller_id: me, callee_id: peerId, state: 'ringing', started_at: Date.now() } })
@@ -233,17 +242,22 @@ export async function startCall(chatId: string, peerId: string, relay: boolean):
 export async function acceptCall(relay: boolean): Promise<void> {
   const call = view.call
   if (view.phase !== 'incoming' || !call) return
+  pauseVoice()
   stopTone()
   owner = true
   relayOnly = relay
   set({ phase: 'connecting' })
-  /** 等授权期间可能已经挂断，或对方取消了 */
+  /** 等授权或服务端响应期间可能已经挂断，或对方取消了 */
   const pending = () => view.phase === 'connecting' && view.call?.call_id === call.call_id
   try {
     const opened = await getMic()
     if (!pending()) return opened.close()
     mic = opened
     const res = await op('acceptCall', { chatId: call.chat_id, callId: call.call_id })
+    if (!pending()) {
+      void op('endCall', { chatId: call.chat_id, callId: call.call_id }).catch(() => {})
+      return
+    }
     iceServers = res.iceServers
     set({ call: res.call })
     createConnection()
@@ -330,6 +344,11 @@ export async function toggleScreen() {
   if (view.screen) return stopScreen()
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+    // 等授权期间通话可能已经结束
+    if (view.phase !== 'active' && view.phase !== 'connecting') {
+      stopStream(stream)
+      return
+    }
     const track = stream.getVideoTracks()[0]!
     track.contentHint = 'detail'
     // 用户在浏览器自带的"停止共享"里结束

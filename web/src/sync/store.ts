@@ -468,24 +468,32 @@ export class Store {
     this.onOutboxRemoved = onOutboxRemoved
   }
 
-  /** 事务结束后一次性广播受影响的主题 */
+  /** 事务结束后一次性广播受影响的主题；回滚时丢弃暂存的变更，不通知 UI 也不查库 */
   tx<T>(fn: () => T): T {
     if (this.depth > 0) return fn()
     this.depth++
+    let committed = false
     try {
       const result = this.db.transaction(() => fn())
+      committed = true
       if (this.removedOutbox.length > 0) this.onOutboxRemoved(this.removedOutbox)
       return result
     } finally {
       this.removedOutbox = []
       this.depth--
-      if (this.changed.size > 0) {
-        const list = [...this.changed]
-        this.changed.clear()
+      const list = [...this.changed]
+      this.changed.clear()
+      if (committed && list.length > 0) {
         if (list.includes(topics.dialogs)) this.scheduleMuteExpiry()
         this.onChange(list)
       }
     }
+  }
+
+  /** 清理定时器，供 wipe() 释放运行态 */
+  dispose() {
+    clearTimeout(this.muteTimer)
+    this.muteTimer = undefined
   }
 
   /** 永久静音不会到期；定时器触发后再找下一个 */
@@ -583,7 +591,7 @@ export class Store {
         d.unread_mentions.length > 0 ? JSON.stringify(d.unread_mentions) : null,
       ],
     })
-    this.touch(topics.dialogs)
+    this.touch(topics.dialogs, topics.dialog(d.chat_id))
     // 只读对话没有输入框，也就没有草稿
     if (applied && d.status === 'member') this.putServerDraft(d.chat_id, d.draft)
     else if (applied) this.discardDraft(d.chat_id)
@@ -599,7 +607,7 @@ export class Store {
     for (const table of ['dialogs', 'messages', 'chats', 'chat_members', 'outbox', 'drafts', 'played', 'secret_groups', 'secret_epochs']) {
       this.db.exec({ sql: `DELETE FROM ${table} WHERE chat_id = ?`, bind: [chatId] })
     }
-    this.touch(topics.dialogs, topics.outbox, topics.drafts, topics.chat(chatId), topics.members(chatId))
+    this.touch(topics.dialogs, topics.dialog(chatId), topics.outbox, topics.drafts, topics.chat(chatId), topics.members(chatId), topics.secret(chatId))
   }
 
   // ---------- 草稿 ----------
@@ -667,7 +675,7 @@ export class Store {
       [seq, chatId],
     )
     if (changed === undefined) return false
-    this.touch(topics.dialogs)
+    this.touch(topics.dialogs, topics.dialog(chatId))
     return true
   }
 
@@ -843,7 +851,7 @@ export class Store {
         chatId, pts,
       ],
     })
-    if (this.db.changes() > 0) this.touch(topics.dialogs)
+    if (this.db.changes() > 0) this.touch(topics.dialogs, topics.dialog(chatId))
   }
 
   /** 同一发送者的 random_id 已经出现在另一条消息上：服务端把同一条密文复制成了两条 */

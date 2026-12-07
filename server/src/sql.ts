@@ -31,6 +31,11 @@ export class Sql {
 /** 表结构版本号存在 DO 的 KV 里：DO SQLite 不允许 PRAGMA user_version */
 const SCHEMA_VERSION_KEY = 'schema_version'
 
+/** DO 是否已初始化过表结构（用于懒迁移：只读探测陌生 ChatDO 时不建表、不写 KV） */
+export function hasSchema(storage: DurableObjectStorage): boolean {
+  return storage.kv.get<number>(SCHEMA_VERSION_KEY) !== undefined
+}
+
 /**
  * 执行还没执行过的迁移：migrations[i] 把表结构从版本 i 升到 i + 1，版本一致时什么都不做。
  * 整体在一个事务里完成；直接用底层的 SqlStorage，写入不计入 rowsWritten。

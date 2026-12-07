@@ -44,7 +44,7 @@ function loop(freqs: number[], on: number, off: number, gain: number): Tone {
   return {
     stop: () => {
       clearInterval(timer)
-      void ctx.close()
+      void ctx.close().catch(() => {})
     },
   }
 }
@@ -103,7 +103,7 @@ function ring(): Tone {
   return {
     stop: () => {
       clearInterval(timer)
-      void ctx.close()
+      void ctx.close().catch(() => {})
     },
   }
 }
@@ -112,11 +112,11 @@ function ring(): Tone {
 export function playTestTone(): Tone {
   const ctx = speakerContext()
   phrase(ctx, ctx.currentTime + 0.05)
-  const timer = setTimeout(() => void ctx.close(), (RING_PERIOD - 0.5) * 1000)
+  const timer = setTimeout(() => void ctx.close().catch(() => {}), (RING_PERIOD - 0.5) * 1000)
   return {
     stop: () => {
       clearTimeout(timer)
-      void ctx.close()
+      void ctx.close().catch(() => {})
     },
   }
 }

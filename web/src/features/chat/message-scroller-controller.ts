@@ -41,8 +41,8 @@ export class ScrollController {
   private follow: boolean
   /** 挂载时定位到的消息；之后不再使用，重新定位靠重建滚动容器 */
   private readonly anchor: string | null
-  /** 顶部被浮层遮住的高度，见 PEEK */
-  private readonly peek: number
+  /** 顶部被浮层遮住的高度，见 PEEK；置顶条或群组通话横条动态出现时同步更新 IntersectionObserver */
+  private peek: number
   private viewport: HTMLElement | null = null
   private content: HTMLElement | null = null
   private positioned = false
@@ -110,21 +110,32 @@ export class ScrollController {
     }
   }
 
+  /** 重建顶部可见性观察器（挂载或动态 peek 变化时调用） */
+  private resetIntersect() {
+    this.intersect?.disconnect()
+    this.visible.clear()
+    if (!this.viewport) {
+      this.intersect = null
+      return
+    }
+    const intersect = new IntersectionObserver((entries) => this.onIntersect(entries), {
+      root: this.viewport,
+      rootMargin: `-${this.peek}px 0px 0px 0px`,
+    })
+    for (const item of this.content?.children ?? []) intersect.observe(item)
+    this.intersect = intersect
+  }
+
   attachViewport(el: HTMLElement) {
     this.viewport = el
     const resize = new ResizeObserver(() => this.settle())
     resize.observe(el)
     if (this.content) resize.observe(this.content)
-    const intersect = new IntersectionObserver((entries) => this.onIntersect(entries), {
-      root: el,
-      rootMargin: `-${this.peek}px 0px 0px 0px`,
-    })
-    for (const item of this.content?.children ?? []) intersect.observe(item)
     this.resize = resize
-    this.intersect = intersect
+    this.resetIntersect()
     return () => {
       resize.disconnect()
-      intersect.disconnect()
+      this.intersect?.disconnect()
       this.stopGlide()
       clearTimeout(this.quiet)
       this.unpin()
@@ -147,9 +158,13 @@ export class ScrollController {
     }
   }
 
-  /** 每次渲染提交后：第一次定位，之后处理追加的消息 */
-  commit(follow: boolean) {
+  /** 每次渲染提交后：第一次定位，之后处理追加的消息；顶部浮层高度变化时重建观察器 */
+  commit(follow: boolean, peek = this.peek) {
     this.follow = follow
+    if (peek !== this.peek) {
+      this.peek = peek
+      this.resetIntersect()
+    }
     const content = this.content
     if (!this.viewport || !content?.firstElementChild) return
     if (!this.positioned) {

@@ -63,7 +63,7 @@ const en: Copy = {
   description:
     'Web Chat is an open-source, Telegram-style chat app that runs entirely on Cloudflare Workers, Durable Objects, D1 and R2: groups, end-to-end encrypted secret chats, voice and video calls, media and offline-first sync. Deploy your own on the free plan.',
   ogTitle: 'Web Chat · Your own chat app on the Cloudflare free plan',
-  ogImageAlt: 'Web Chat: a group conversation with replies, reactions, a voice message and a link preview',
+  ogImageAlt: 'Web Chat: a group chat with replies, reactions, a voice message and a link preview',
   nav: { skip: 'Skip to content', features: 'Features', architecture: 'Architecture', deploy: 'Deploy', faq: 'FAQ', signIn: 'Open Web Chat', switchLang: '中文' },
   hero: {
     eyebrow: 'Open source · Apache-2.0',
@@ -75,7 +75,7 @@ const en: Copy = {
     facts: ['Workers Free plan', 'Works offline', 'Sign in with any OpenID Connect provider'],
   },
   demo: {
-    label: 'A group conversation in Web Chat',
+    label: 'A group chat in Web Chat',
     search: 'Search',
     group: 'Weekend Hike',
     members: '4 members',

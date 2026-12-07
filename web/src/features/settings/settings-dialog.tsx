@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeftIcon, BellIcon, ChevronRightIcon, HardDriveIcon, HeadphonesIcon, LockIcon, MonitorSmartphoneIcon } from 'lucide-react'
 import { DEFAULT_SETTINGS, type LastSeenPrivacy } from 'shared/protocol'
 
@@ -79,6 +79,20 @@ function SectionContent({ section, Footer }: { section: Section; Footer: DialogF
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const isMobile = useIsMobile()
   const [section, setSection] = useState<Section>('privacy')
+
+  // 两个 SidebarProvider 都在 window 上监听 ⌘/Ctrl+B 并写同一个 cookie；
+  // 必须用原生捕获监听才能拦在 sidebar.tsx 的 window 监听之前，React 合成 onKeyDown 拦不住
+  useEffect(() => {
+    if (!open || isMobile) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'b' && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [open, isMobile])
   const [mobileSection, setMobileSection] = useState<Section | null>(null)
   const current = SECTIONS.find((s) => s.id === section)!
 
@@ -142,14 +156,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        variant="sidebar"
-        onKeyDown={(e) => {
-          // 两个 SidebarProvider 都在 window 上监听 ⌘/Ctrl+B 并写同一个 cookie；
-          // 弹窗打开时拦下，免得切换背后的主侧边栏、改掉它记住的状态
-          if (e.key === 'b' && (e.metaKey || e.ctrlKey)) e.stopPropagation()
-        }}
-      >
+      <DialogContent variant="sidebar">
         <DialogTitle className="sr-only">Settings</DialogTitle>
         <DialogDescription className="sr-only">Manage your account settings.</DialogDescription>
         <SidebarProvider className="items-start">

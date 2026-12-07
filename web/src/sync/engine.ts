@@ -31,7 +31,7 @@ import {
   type Update,
   type UserEvent,
 } from 'shared/protocol'
-import { inviteCodeOf, linkOnly } from 'shared/text'
+import { inviteCodeOf, linkOnly, safeSlice } from 'shared/text'
 import { LINK_WAIT_MS, resolveWebLink } from '@/features/link/resolve'
 import { MEDIA_ORIGIN } from '@/lib/deploy'
 import { deleteBlobs, saveBlobs } from './blobs'
@@ -49,7 +49,7 @@ import {
   type OutboxRow,
   type Store,
 } from './store'
-import { UploadError, UploadOffline, uploadLinkPhoto, uploadMedia, uploadSticker } from './upload'
+import { UploadError, UploadOffline, UploadRateLimited, uploadLinkPhoto, uploadMedia, uploadSticker } from './upload'
 
 /** 改变群成员的服务消息：正在查看的群组收到时刷新成员 */
 const MEMBER_ACTIONS = new Set(['chat_create', 'members_add', 'member_remove', 'member_leave', 'member_join'])
@@ -66,6 +66,17 @@ const SECRET_ATTEMPTS = 3
 const PROGRESS_INTERVAL_MS = 100
 /** 链接预览卡片的图片在 OPFS 暂存目录里的文件名 */
 const LINK_FILE = 'l'
+/** 发件箱被限流后等多久再试，每次翻倍，直到上限 */
+const RATE_LIMIT_BACKOFF_MS = 1000
+const RATE_LIMIT_BACKOFF_MAX_MS = 30_000
+
+/** 发送被限流（rate_limited 或上传 429）：这一条留在队列里，pump 退避后再发 */
+class RateLimited extends Error {}
+
+/** 发送失败时：限流不算失败，抛出 RateLimited 交给 pump 退避重试 */
+function throwIfRateLimited(res: { ok: boolean; e?: string }) {
+  if (!res.ok && res.e === 'rate_limited') throw new RateLimited()
+}
 
 type ChatUpdate = Extract<Update, { k: 'chat' }>
 type ReadyLink = Extract<OutboxLink, { state: 'ready' }>
@@ -116,6 +127,9 @@ export class Engine {
   /** 本机的推送订阅：undefined 表示标签页还没告知；sentPush 为这条连接上最近一次上报的值（JSON） */
   private push: PushSubscriptionKeys | null | undefined
   private sentPush: string | null = null
+  /** 正在拉取更早历史的会话，防滚动与搜索补齐并发重复 RPC */
+  private loadingOlder = new Map<string, { limit: number; run: Promise<{ done: boolean }> }>()
+  private presenceTimer: ReturnType<typeof setInterval>
   /** 秘密聊天：加入、追上提交与加解密；本设备加入（或进入新纪元）后接着发发件箱 */
   private readonly secrets: Secrets
 
@@ -134,7 +148,18 @@ export class Engine {
       onReplies: (chatId, seqs) => void this.fetchMessages(chatId, seqs).catch(ignoreOffline),
     })
     // 查看期间续订：服务端的查看者登记与在线状态观察都会过期，对象休眠后也靠续订恢复
-    setInterval(() => void this.updatePresence(true), PRESENCE_RENEW_MS)
+    this.presenceTimer = setInterval(() => void this.updatePresence(true), PRESENCE_RENEW_MS)
+  }
+
+  /** 清理全部定时器，供 wipe() / checkIntact() 释放运行态 */
+  dispose() {
+    clearInterval(this.presenceTimer)
+    clearTimeout(this.userTimer)
+    this.userTimer = undefined
+    for (const timer of this.chatTimers.values()) clearTimeout(timer)
+    this.chatTimers.clear()
+    for (const timer of this.readTimers.values()) clearTimeout(timer)
+    this.readTimers.clear()
   }
 
   // ---------- 连接生命周期 ----------
@@ -223,6 +248,9 @@ export class Engine {
   private putDialog(dialog: Dialog) {
     const known = this.store.dialogKind(dialog.chat_id) !== null
     if (this.store.upsertDialog(dialog)) this.resetChat(dialog.chat_id)
+    if (dialog.kind === 'secret' && dialog.status === 'deleted') {
+      this.secrets.forgetChat(dialog.chat_id)
+    }
     if (dialog.kind === 'secret' && dialog.status === 'member') {
       // 新出现的秘密聊天：加入（对方刚开始的，或自己的其他设备开始的）
       if (!known) queueMicrotask(() => void this.secrets.reconcile(dialog.chat_id))
@@ -362,6 +390,7 @@ export class Engine {
       const cur = this.store.chatState(chatId)
       this.store.dropMessages(chatId)
       this.putMessages(chatId, page.messages)
+      // pts 只推进到 sync.chat 返回的位置：这一页里的消息更新，但页外消息的更新（例如置顶旧消息）还得靠之后的更新重放，重放是幂等的
       this.store.setChatState(chatId, { pts: Math.max(cur?.pts ?? 0, r.pts), min_seq: pageStart(page.messages, PAGE_SIZE) })
       this.drainChat(chatId)
     })
@@ -412,6 +441,7 @@ export class Engine {
 
   private async pump(chatId: string) {
     let reconciled = false
+    let backoff = RATE_LIMIT_BACKOFF_MS
     while (this.conn.online) {
       const row = this.store.nextOutbox(chatId)
       if (!row) return
@@ -429,8 +459,14 @@ export class Engine {
           }
         }
         await this.dispatch(row)
+        backoff = RATE_LIMIT_BACKOFF_MS
       } catch (e) {
         if (e instanceof OfflineError) throw e
+        if (e instanceof RateLimited || e instanceof UploadRateLimited) {
+          await new Promise((r) => setTimeout(r, backoff))
+          backoff = Math.min(backoff * 2, RATE_LIMIT_BACKOFF_MAX_MS)
+          continue
+        }
         // 其他意外（暂存文件丢失、响应格式不对……）只让这一条失败，不能卡住整个会话的发件箱
         console.error('send failed', e)
         this.store.tx(() => this.store.setOutboxState(row, 'failed'))
@@ -476,6 +512,7 @@ export class Engine {
       if (current) return this.dispatch(current, true)
       return
     }
+    throwIfRateLimited(res)
     // 服务端把待发对象复制到了发送后的键，本地照样换过来
     this.store.tx(() => {
       if (res.ok) this.store.confirmOutbox(row, res.r, media && sentMedia(media), preview && sentPreview(preview))
@@ -492,6 +529,7 @@ export class Engine {
       key: item.source,
       reply_to: row.reply_to ?? undefined,
     })
+    throwIfRateLimited(res)
     const { source: key, mime, w, h, size, thumbhash } = item
     this.store.tx(() => {
       if (res.ok) this.store.confirmOutbox(row, res.r, [{ type: 'sticker', key, mime, w, h, size, thumbhash }])
@@ -527,6 +565,7 @@ export class Engine {
       if (current) return this.dispatchSecret(current, true)
       return
     }
+    throwIfRateLimited(res)
     this.store.tx(() => {
       if (!res.ok) {
         this.store.setOutboxState(row, 'failed', res.e === 'blocked' ? res.e : null)
@@ -958,19 +997,29 @@ export class Engine {
     }
   }
 
-  async loadOlder({ chatId, limit = PAGE_SIZE }: Ops['loadOlder']['args']) {
-    const state = this.store.chatState(chatId)
-    if (!state || state.min_seq <= 1) return { done: true }
-    const size = Math.min(limit, MAX_PAGE_LIMIT)
-    const page = unwrap(await this.conn.request('messages.history', { chat_id: chatId, before_seq: state.min_seq, limit: size }))
-    // 秘密聊天翻到本设备加入之前就停：再往前的都解不开
-    const start = isSecret(chatId) && this.secrets.reachedJoin(chatId, page.messages) ? 1 : pageStart(page.messages, size)
-    this.store.tx(() => {
-      const cur = this.store.chatState(chatId) ?? state
-      this.putMessages(chatId, page.messages)
-      this.store.setChatState(chatId, { pts: cur.pts, min_seq: Math.min(cur.min_seq, start) })
+  loadOlder({ chatId, limit = PAGE_SIZE }: Ops['loadOlder']['args']): Promise<{ done: boolean }> {
+    // 正在进行的请求够大就共用；更大的请求排在它后面，接着它的结果往前拉
+    const existing = this.loadingOlder.get(chatId)
+    if (existing && existing.limit >= limit) return existing.run
+    const run = (async () => {
+      if (existing) await existing.run.catch(() => {})
+      const state = this.store.chatState(chatId)
+      if (!state || state.min_seq <= 1) return { done: true }
+      const size = Math.min(limit, MAX_PAGE_LIMIT)
+      const page = unwrap(await this.conn.request('messages.history', { chat_id: chatId, before_seq: state.min_seq, limit: size }))
+      // 秘密聊天翻到本设备加入之前就停：再往前的都解不开
+      const start = isSecret(chatId) && this.secrets.reachedJoin(chatId, page.messages) ? 1 : pageStart(page.messages, size)
+      this.store.tx(() => {
+        const cur = this.store.chatState(chatId) ?? state
+        this.putMessages(chatId, page.messages)
+        this.store.setChatState(chatId, { pts: cur.pts, min_seq: Math.min(cur.min_seq, start) })
+      })
+      return { done: start <= 1 }
+    })().finally(() => {
+      if (this.loadingOlder.get(chatId)?.run === run) this.loadingOlder.delete(chatId)
     })
-    return { done: start <= 1 }
+    this.loadingOlder.set(chatId, { limit, run })
+    return run
   }
 
   /**
@@ -984,10 +1033,15 @@ export class Engine {
   }
 
   private async enqueue({ chatId, replyTo, messages }: Ops['send']['args']) {
+    const sent = this.store.sentRandomIds(
+      chatId,
+      messages.map((m) => m.randomId),
+    )
     const rows: NewOutboxRow[] = []
     for (const [i, m] of messages.entries()) {
       const base = { random_id: m.randomId, chat_id: chatId, reply_to: i === 0 ? (replyTo ?? null) : null }
-      if (this.store.outboxRow(m.randomId)) continue
+      // 换 Leader 重放时若该消息已在本地库确认（仅结果丢失），跳过不再重新上传
+      if (this.store.outboxRow(m.randomId) || sent.has(m.randomId)) continue
       if ('text' in m) {
         // 秘密聊天不抓链接预览：抓取会把链接告诉服务端
         const link = isSecret(chatId) ? null : await stageLink(m)
@@ -1230,7 +1284,7 @@ export class Engine {
     let sent: Draft | null = cur.draft
     if (sent && sent.text.length > MAX_TEXT_LENGTH) {
       // 超长的草稿服务端存不进去，会每次重连都失败一次：截断后再同步
-      const cut = { ...sent, text: sent.text.slice(0, MAX_TEXT_LENGTH) }
+      const cut = { ...sent, text: safeSlice(sent.text, MAX_TEXT_LENGTH) }
       this.store.tx(() => this.store.setDraft(chatId, cut))
       sent = cut
     }
@@ -1265,6 +1319,7 @@ export class Engine {
       key = await uploadSticker(file, mime)
     } catch (e) {
       if (e instanceof UploadOffline) throw new OpFailure('offline')
+      if (e instanceof UploadRateLimited) throw new OpFailure('rate_limited')
       throw e
     }
     unwrap(await this.conn.request('stickers.add', { from: 'upload', key, w, h, size: file.size, thumbhash, random_id: args.randomId }))

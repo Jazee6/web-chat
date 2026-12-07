@@ -3,7 +3,8 @@
 import { Hono } from 'hono'
 import * as v from 'valibot'
 import { LinkPreviewRequest, MAX_LINK_TITLE_LENGTH, type LinkMeta } from 'shared/protocol'
-import { requestIdentity } from './auth'
+import { sameOriginAuth } from './http-auth'
+import { isolateLimiter } from './rate-limit'
 
 /** 只读网页开头这么多字节：标题与 og 标签都在 <head> 里 */
 const HTML_BYTES = 256 * 1024
@@ -21,7 +22,7 @@ const USER_AGENT = 'Mozilla/5.0 (compatible; WebChatLinkPreview/1.0)'
  * 能不能替用户抓取这个地址：只允许 https 与默认端口，拒绝 IP 字面量、本机与内网的保留域名、单段主机名，
  * 以及应用自己的域名（含子域名，例如媒体域名）。只看地址本身，DNS 解析到哪里由 Cloudflare 的出站网络负责
  */
-export function checkTarget(raw: string, appHost: string): URL | null {
+export function checkTarget(raw: string, blockedHosts: string | readonly string[]): URL | null {
   let url: URL
   try {
     url = new URL(raw)
@@ -33,12 +34,16 @@ export function checkTarget(raw: string, appHost: string): URL | null {
   if (host.startsWith('[') || /^[\d.]+$/.test(host) || /^0x/i.test(host)) return null
   if (!host.includes('.')) return null
   if (/(^|\.)(localhost|local|internal|intranet|lan|home|corp|arpa|invalid|test|example)$/.test(host)) return null
-  if (host === appHost || host.endsWith(`.${appHost}`)) return null
+  const hosts = typeof blockedHosts === 'string' ? [blockedHosts] : blockedHosts
+  for (const h of hosts) {
+    const blocked = h.toLowerCase().replace(/\.$/, '')
+    if (blocked && (host === blocked || host.endsWith(`.${blocked}`))) return null
+  }
   return url
 }
 
 /** 逐跳跟随重定向，每一跳都重新检查；返回最终的响应与地址 */
-async function safeFetch(start: URL, appHost: string, accept: string): Promise<{ res: Response; url: URL } | null> {
+async function safeFetch(start: URL, blockedHosts: readonly string[], accept: string): Promise<{ res: Response; url: URL } | null> {
   let url = start
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const res = await fetch(url, {
@@ -50,7 +55,7 @@ async function safeFetch(start: URL, appHost: string, accept: string): Promise<{
     await res.body?.cancel()
     if (res.status < 300 || res.status >= 400) return null
     const next = res.headers.get('Location')
-    const checked = next ? checkTarget(new URL(next, url).href, appHost) : null
+    const checked = next ? checkTarget(new URL(next, url).href, blockedHosts) : null
     if (!checked) return null
     url = checked
   }
@@ -173,8 +178,8 @@ export async function parseHead(html: Response, base: URL): Promise<LinkMeta> {
  * 抓取一个网页的标题与图片地址。拿到了网页（哪怕不是 HTML、什么都没抽到）返回结果，可以缓存；
  * 超时、网络错误、对方返回错误状态（例如 429、503）或重定向到不允许的地址时抛出，不缓存，下次再试
  */
-async function fetchMeta(url: URL, appHost: string): Promise<LinkMeta> {
-  const got = await safeFetch(url, appHost, 'text/html,application/xhtml+xml')
+async function fetchMeta(url: URL, blockedHosts: readonly string[]): Promise<LinkMeta> {
+  const got = await safeFetch(url, blockedHosts, 'text/html,application/xhtml+xml')
   if (!got) throw new Error('fetch failed')
   const contentType = got.res.headers.get('Content-Type') ?? ''
   const type = contentType.split(';')[0]?.trim().toLowerCase()
@@ -194,20 +199,29 @@ export function cacheKey(url: URL) {
   return new Request(`https://link-preview.cache/?url=${encodeURIComponent(u.href)}`)
 }
 
-export const linkPreview = new Hono<{ Bindings: Env }>()
+function blockedHostsOf(env: Env): string[] {
+  const hosts = [new URL(env.BETTER_AUTH_URL).hostname]
+  if (env.MEDIA_ORIGIN) {
+    try {
+      hosts.push(new URL(env.MEDIA_ORIGIN).hostname)
+    } catch {
+      // 忽略无效配置
+    }
+  }
+  return hosts
+}
+
+export const linkPreview = new Hono<{ Bindings: Env; Variables: { userId: string } }>()
 
 // 与 /api/media 相同：只接受本站发起的请求，身份沿用 cookie 缓存校验
-linkPreview.use(async (c, next) => {
-  if (c.req.header('Origin') !== new URL(c.env.BETTER_AUTH_URL).origin) return c.text('forbidden', 403)
-  if (!(await requestIdentity(c.req.raw.headers))) return c.text('unauthorized', 401)
-  await next()
-})
+linkPreview.use(sameOriginAuth)
 
 linkPreview.post('/', async (c) => {
+  if (!isolateLimiter.take(`link:meta:${c.get('userId')}`, 30, 2)) return c.text('too many requests', 429)
   const body = v.safeParse(LinkPreviewRequest, await c.req.json().catch(() => null))
   if (!body.success) return c.text('bad request', 400)
-  const appHost = new URL(c.env.BETTER_AUTH_URL).hostname
-  const url = checkTarget(body.output.url, appHost)
+  const blockedHosts = blockedHostsOf(c.env)
+  const url = checkTarget(body.output.url, blockedHosts)
   if (!url) return c.json({ title: null, image: null } satisfies LinkMeta)
 
   const key = cacheKey(url)
@@ -216,7 +230,7 @@ linkPreview.post('/', async (c) => {
 
   let meta: LinkMeta
   try {
-    meta = await fetchMeta(url, appHost)
+    meta = await fetchMeta(url, blockedHosts)
   } catch (e) {
     // 临时失败不缓存：否则一次超时会让所有人一小时内都只看到域名
     console.error('link preview failed', { error: String(e) })
@@ -231,14 +245,16 @@ linkPreview.post('/', async (c) => {
 
 /** 取回卡片图片：只接受常见的位图格式；内容从不在本站直接显示，响应头也禁止浏览器把它当成别的东西 */
 linkPreview.post('/image', async (c) => {
+  if (!isolateLimiter.take(`link:image:${c.get('userId')}`, 30, 2)) return c.text('too many requests', 429)
   const body = v.safeParse(LinkPreviewRequest, await c.req.json().catch(() => null))
   if (!body.success) return c.text('bad request', 400)
-  const url = checkTarget(body.output.url, new URL(c.env.BETTER_AUTH_URL).hostname)
+  const blockedHosts = blockedHostsOf(c.env)
+  const url = checkTarget(body.output.url, blockedHosts)
   if (!url) return c.text('forbidden', 403)
 
   let got: Awaited<ReturnType<typeof safeFetch>>
   try {
-    got = await safeFetch(url, new URL(c.env.BETTER_AUTH_URL).hostname, 'image/*')
+    got = await safeFetch(url, blockedHosts, 'image/*')
   } catch {
     return c.text('bad gateway', 502)
   }
@@ -250,7 +266,12 @@ linkPreview.post('/image', async (c) => {
     return c.text('unsupported', 415)
   }
   const { stream, state } = capped(got.res.body, IMAGE_BYTES + 1)
-  const bytes = await new Response(stream).arrayBuffer()
+  let bytes: ArrayBuffer
+  try {
+    bytes = await new Response(stream).arrayBuffer()
+  } catch {
+    return c.text('bad gateway', 502)
+  }
   if (state.truncated || bytes.byteLength > IMAGE_BYTES) return c.text('too large', 413)
   return c.body(bytes, 200, {
     'Content-Type': type,

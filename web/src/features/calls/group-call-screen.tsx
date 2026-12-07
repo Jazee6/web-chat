@@ -36,7 +36,7 @@ export function GroupCallLayer() {
   return (
     <>
       {Object.entries(view.remote).map(([userId, media]) => media.mic && <StreamAudio key={userId} stream={media.mic} />)}
-      {!view.minimized && <GroupCallScreen view={view} />}
+      <GroupCallScreen view={view} />
     </>
   )
 }
@@ -89,7 +89,11 @@ function GroupCallScreen({ view }: { view: GroupView }) {
   )
 
   return (
-    <div ref={screenMotion} data-call-screen="" className="fixed inset-0 z-50 flex flex-col bg-background">
+    <div
+      ref={view.minimized ? undefined : screenMotion}
+      data-call-screen={view.minimized ? undefined : ''}
+      className={cn('fixed inset-0 z-50 flex flex-col bg-background', view.minimized && 'hidden')}
+    >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3">
         <Tip label="Minimize">
           <Button variant="ghost" size="icon" onClick={() => morphCall(() => setGroupMinimized(true))}>

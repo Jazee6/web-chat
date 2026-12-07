@@ -13,6 +13,7 @@ const MESSAGES: Partial<Record<string, string>> = {
   sticker_limit: `You can save up to ${MAX_STICKERS} stickers. Remove one first.`,
   no_keys: 'They haven’t opened the app on any device yet.',
   not_ready: 'Encryption isn’t set up on this device yet. Try again in a moment.',
+  rate_limited: 'Too many requests. Please slow down.',
 }
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })

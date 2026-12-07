@@ -17,7 +17,7 @@ import {
 } from './bridge'
 import { BUILD } from '@/lib/build'
 import { requestReload } from '@/lib/reload'
-import { applyPresence, applyTyping, applyUpload } from './transient'
+import { applyPresence, applyTyping, applyUpload, resetUploads } from './transient'
 import type { Call, GroupCall } from 'shared/protocol'
 
 export { OpFailure }
@@ -62,6 +62,7 @@ channel.onmessage = (e: MessageEvent<TabMessage | WorkerMessage>) => {
       return
     case 'failed':
       setFailed(true)
+      rejectPending()
       return
     case 'result': {
       if (message.tab !== tabId) return
@@ -86,6 +87,7 @@ channel.onmessage = (e: MessageEvent<TabMessage | WorkerMessage>) => {
     case 'ready':
       workerReady = true
       setFailed(false)
+      resetUploads()
       // 同步 Worker 是更新的版本：本标签页的请求它不会处理
       if (message.build > BUILD) requestReload()
       // 新 Leader 就绪：重放还没有结果的请求（请求均为幂等），重新告知本标签页的状态，刷新连接状态
@@ -121,11 +123,19 @@ channel.onmessage = (e: MessageEvent<TabMessage | WorkerMessage>) => {
 }
 
 export function call<O extends Op>(op: O, args: Ops[O]['args']): Promise<Ops[O]['result']> {
+  if (failed || workerBroken) return Promise.reject(new OpFailure('internal'))
   const message: CallMessage = { k: 'call', tab: tabId, build: BUILD, id: nextId++, op, args }
   return new Promise((resolve, reject) => {
     pending.set(message.id, { message, resolve, reject })
     channel.postMessage(message)
   })
+}
+
+function rejectPending() {
+  for (const [id, entry] of pending) {
+    pending.delete(id)
+    entry.reject(new OpFailure('internal'))
+  }
 }
 
 /** 标签页正在查看的会话；null 表示离开 */
@@ -141,7 +151,8 @@ export function setPushSubscription(subscription: PushSubscriptionKeys | null) {
 }
 
 function reportVisibility() {
-  void call('presence', { visible: document.visibilityState === 'visible' })
+  if (failed || workerBroken) return
+  void call('presence', { visible: document.visibilityState === 'visible' }).catch(() => {})
 }
 
 /** 订阅本地库变更主题 */
@@ -192,19 +203,31 @@ export function startLeaderElection(userId: string) {
   started = true
   void navigator.locks.request(LEADER_LOCK, () => {
     let worker: Worker | null = null
+    let restartTimes: number[] = []
+    let restartTimer: ReturnType<typeof setTimeout> | undefined
     const spawn = () => {
+      clearTimeout(restartTimer)
       worker?.terminate()
       workerBroken = false
       workerReady = false
       const next = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module', name: 'sync' })
       worker = next
-      // 本地库在运行中丢失：终止它（释放 OPFS 句柄），换一个新的 Worker；本地库已被更新的版本迁移过：重载
+      // 本地库在运行中丢失：带退避与上限换一个新的 Worker，避免 OPFS 持续不可用时死循环重启
       next.addEventListener('message', (e: MessageEvent<LeaderMessage>) => {
         if (e.data.k === 'outdated') {
           requestReload()
           return
         }
-        spawn()
+        const now = Date.now()
+        restartTimes = restartTimes.filter((t) => now - t < 60_000)
+        if (restartTimes.length >= 5) {
+          workerBroken = true
+          setFailed(true)
+          channel.postMessage({ k: 'failed' } satisfies WorkerMessage)
+          return
+        }
+        restartTimes.push(now)
+        restartTimer = setTimeout(spawn, Math.min(200 * 2 ** (restartTimes.length - 1), 5000))
       })
       // 脚本没能加载（或加载时就出错）：Worker 自己发不出 failed，由本标签页代为告知。
       // 就绪之后的未捕获错误也会冒泡到这里，那些不算启动失败
@@ -213,11 +236,15 @@ export function startLeaderElection(userId: string) {
         console.error('sync worker failed to load', e.message)
         workerBroken = true
         setFailed(true)
+        rejectPending()
         channel.postMessage({ k: 'failed' } satisfies WorkerMessage)
       })
       next.postMessage({ k: 'init', userId } satisfies InitMessage)
     }
-    respawn = spawn
+    respawn = () => {
+      restartTimes = []
+      spawn()
+    }
     spawn()
     return new Promise<never>(() => {})
   })
@@ -254,14 +281,13 @@ export function retrySync() {
   else channel.postMessage({ k: 'retry' } satisfies TabMessage)
 }
 
+function subscribeFailed(listener: () => void) {
+  failedListeners.add(listener)
+  return () => failedListeners.delete(listener)
+}
+
 export function useSyncFailed(): boolean {
-  return useSyncExternalStore(
-    (listener) => {
-      failedListeners.add(listener)
-      return () => failedListeners.delete(listener)
-    },
-    () => failed,
-  )
+  return useSyncExternalStore(subscribeFailed, () => failed)
 }
 
 function setStatus(next: ConnectionStatus) {

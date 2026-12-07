@@ -1,4 +1,4 @@
-// 秘密聊天的 MLS 运算：KeyPackage、建组、Welcome、提交、纪元密钥与签名。只在同步 Worker 里按需加载（ts-mls 约 690 KB）。
+// 秘密聊天的 MLS 运算：KeyPackage、建组、Welcome、提交、纪元密钥与签名。只在同步 Worker 里按需加载（ts-mls 约 120 KB）。
 // MLS 只管成员与换密钥，消息用每个纪元导出的密钥加密，见 docs/adr/0010-secret-chats-multi-device-mls.md
 import {
   acceptAll,

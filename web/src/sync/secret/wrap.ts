@@ -46,3 +46,13 @@ export async function wrap(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> 
 export async function unwrap(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await wrapKey(), bytes.slice(12)))
 }
+
+/** 退出登录或清空本地库时删除 IndexedDB 包装密钥 */
+export async function wipeWrapKey(): Promise<void> {
+  key = null
+  try {
+    await done(indexedDB.deleteDatabase(DB))
+  } catch {
+    // 忽略删除失败
+  }
+}

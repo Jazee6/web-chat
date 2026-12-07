@@ -45,15 +45,25 @@ function swBuild(): Plugin {
     generateBundle(_options, bundle) {
       const sw = Object.values(bundle).find((f) => f.type === 'chunk' && f.fileName === 'sw.js')
       if (!sw || sw.type !== 'chunk') return
-      // AAC 编码器（约 1MB）只有没有原生 AAC 编码的浏览器转码视频时才用到；AI 降噪的 wasm 有两份（SIMD 与否）只用其一，
-      // 且只在通话、录音时用到。都不预缓存，用到时再取
+      // 预缓存 assets/ 下的全部文件（懒加载的页面与弹窗也要离线可用），只跳过用到时再取的重型可选资源：
+      // AAC 编码器（约 1MB）只有没有原生 AAC 编码的浏览器转码视频时才用到；AI 降噪的 wasm 与 worklet 有两份（SIMD 与否）只用其一，
+      // 且只在通话、录音时用到；sqlite3-worker1 与 sqlite3-opfs-async-proxy 是 sqlite 自带、本应用不用的入口
+      const index = bundle['index.html']
       const files = Object.keys(bundle)
-        .filter((name) => name.startsWith('assets/') && !name.endsWith('.map') && !name.includes('aac-encoder') && !name.includes('rnnoise'))
+        .filter(
+          (name) =>
+            name.startsWith('assets/') &&
+            !name.endsWith('.map') &&
+            !name.includes('aac-encoder') &&
+            !name.includes('rnnoise') &&
+            !name.includes('workletProcessor') &&
+            !name.includes('sqlite3-worker1') &&
+            !name.includes('sqlite3-opfs-async-proxy'),
+        )
         .sort()
         .map((name) => `/${name}`)
-      // 资源名带哈希，index.html 的变化也要换版本
-      const index = bundle['index.html']
-      const hash = createHash('sha256').update(files.join('\n'))
+      // 资源名带哈希，index.html 与全部产物的变化都要换版本，保证运行时缓存也随构建切换失效
+      const hash = createHash('sha256').update(Object.keys(bundle).sort().join('\n'))
       if (index?.type === 'asset') hash.update(index.source)
       const version = hash.digest('hex').slice(0, 12)
       if (!sw.code.includes('__SW_BUILD__')) this.error('sw.js 没有引用 __SW_BUILD__')

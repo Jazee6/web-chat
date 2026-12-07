@@ -29,7 +29,7 @@ export function HomePage() {
             <MessagesSquareIcon />
           </EmptyMedia>
           <EmptyTitle role="heading" aria-level={1}>Select a chat</EmptyTitle>
-          <EmptyDescription>Pick a conversation from the list, or start a new one.</EmptyDescription>
+          <EmptyDescription>Pick a chat from the list, or start a new one.</EmptyDescription>
         </EmptyHeader>
       </Empty>
     </div>

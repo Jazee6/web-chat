@@ -94,3 +94,11 @@ export function describeCall(result: CallResult, outgoing: boolean, duration = 0
       return 'Line busy'
   }
 }
+
+/** 按 UTF-16 长度上限安全截断字符串，避免劈断高代理项（Emoji 代理对） */
+export function safeSlice(text: string, maxUnits: number): string {
+  if (text.length <= maxUnits) return text
+  if (maxUnits <= 0) return ''
+  const code = text.charCodeAt(maxUnits - 1)
+  return code >= 0xd800 && code <= 0xdbff ? text.slice(0, maxUnits - 1) : text.slice(0, maxUnits)
+}

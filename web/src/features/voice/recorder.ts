@@ -171,8 +171,11 @@ export function useRecorder({ onLimit, onLost }: { onLimit: (take: VoiceTake | n
       return state.take
     }
     const data = await stop()
-    setState({ status: 'idle' })
-    return data ? toTake(data) : null
+    try {
+      return data ? await toTake(data) : null
+    } finally {
+      setState({ status: 'idle' })
+    }
   }
 
   /** 丢弃录音 */

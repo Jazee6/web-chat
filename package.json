@@ -15,7 +15,10 @@
   "scripts": {
     "dev": "bun run --cwd web dev",
     "dev:production": "CLOUDFLARE_ENV=production bun run --cwd web dev",
+    "typecheck": "bun run --cwd shared typecheck && bun run --cwd server typecheck && bun run --cwd web typecheck",
+    "lint": "bun run --cwd web lint",
     "test": "bun run --cwd server test && bun run --cwd web test",
+    "check": "bun run typecheck && bun run lint && bun run test",
     "deploy": "bun run --cwd web deploy",
     "deploy:production": "CLOUDFLARE_ENV=production bun run --cwd web deploy"
   },

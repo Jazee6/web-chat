@@ -15,6 +15,7 @@ import {
   type methodParams,
   type Reactions,
 } from 'shared/protocol'
+import { safeSlice } from 'shared/text'
 import { OfflineError, type Connection, type RpcResult } from '../connection'
 import type { Store } from '../store'
 import { header, open, safetyCode, seal, type Binding, type Leaf, type SecretPayload, type SecretReaction } from './format'
@@ -82,6 +83,26 @@ export class Secrets {
     this.conn = conn
     this.me = me
     this.hooks = hooks
+  }
+
+  /** 秘密聊天被删除时清理内存里的纪元密钥与维护状态 */
+  forgetChat(chatId: string) {
+    const prefix = `${chatId}:`
+    for (const key of this.epochs.keys()) if (key.startsWith(prefix)) this.epochs.delete(key)
+    for (const key of this.resetsSent) if (key.startsWith(prefix)) this.resetsSent.delete(key)
+    this.waiting.delete(chatId)
+  }
+
+  /** 领到的 KeyPackage 必须格式合法且确实属于目标设备；单条损坏跳过，不阻断整批维护或建组 */
+  private filterKeyPackages<T extends { user_id: string; device_id: string; key_package: string }>(m: Mls, list: T[]): T[] {
+    return list.filter((k) => {
+      try {
+        const id = m.keyPackageIdentity(k.key_package)
+        return id?.[0] === k.user_id && id[1] === k.device_id
+      } catch {
+        return false
+      }
+    })
   }
 
   private async request<M extends Method>(m: M, p: v.InferInput<(typeof methodParams)[M]>): Promise<MethodResults[M]> {
@@ -308,12 +329,7 @@ export class Secrets {
 
       let claimed: MethodResults['secrets.claim']['key_packages'] = []
       if (wanted.length > 0) {
-        claimed = (await this.request('secrets.claim', { chat_id: chatId, devices: wanted })).key_packages
-        // 领到的 KeyPackage 必须真是那台设备的
-        claimed = claimed.filter((k) => {
-          const id = m.keyPackageIdentity(k.key_package)
-          return id?.[0] === k.user_id && id[1] === k.device_id
-        })
+        claimed = this.filterKeyPackages(m, (await this.request('secrets.claim', { chat_id: chatId, devices: wanted })).key_packages)
       }
       // 重新加入的设备领不到 KeyPackage 时只移除它，等它上传了新的再加
       if (claimed.length === 0 && gone.length === 0) return
@@ -357,10 +373,7 @@ export class Secrets {
     if (!this.deviceId) await this.ensureKeys()
     const { key_packages } = await this.request('secrets.prepare', { user_id: peerId })
     const m = await mls()
-    const valid = key_packages.filter((k) => {
-      const id = m.keyPackageIdentity(k.key_package)
-      return id?.[0] === k.user_id && id[1] === k.device_id
-    })
+    const valid = this.filterKeyPackages(m, key_packages)
     const pair = this.pairOf(chatId)
     const { state, welcome } = await m.create(chatId, pair, this.me, this.deviceId!, valid.map((k) => k.key_package))
     await this.request('secrets.create', {
@@ -485,6 +498,9 @@ export class Secrets {
     /** 有回应缺纪元密钥的会话：不挡住同一会话里后面的消息，只是同样要追上提交 */
     const behind = new Set<string>()
     const replies = new Map<string, number[]>()
+    const writes: (() => void)[] = []
+    /** 同一批次内检测重复 random_id（与本地库已有记录合并判定） */
+    const seenRandomIds = new Set<string>()
     let progress = false
     for (const row of rows) {
       if (pending.has(row.chat_id)) continue
@@ -496,24 +512,26 @@ export class Secrets {
       }
       if (!row.retry) progress = true
       if (payload === 'sealed' || payload === null) {
-        this.store.tx(() => this.store.putPlain(row.chat_id, row.seq, row.pts, { kind: payload === 'sealed' ? 'sealed' : 'broken' }, null))
+        const kind = payload === 'sealed' ? 'sealed' : 'broken'
+        writes.push(() => this.store.putPlain(row.chat_id, row.seq, row.pts, { kind }, null))
         continue
       }
+      const ridKey = `${row.chat_id}:${row.sender_id}:${payload.random_id}`
       // 同一条密文被复制成了另一条消息：后来的那条当作验证失败
-      if (this.store.duplicateRandomId(row.chat_id, row.seq, row.sender_id, payload.random_id)) {
-        this.store.tx(() => this.store.putPlain(row.chat_id, row.seq, row.pts, { kind: 'broken' }, null))
+      if (seenRandomIds.has(ridKey) || this.store.duplicateRandomId(row.chat_id, row.seq, row.sender_id, payload.random_id)) {
+        writes.push(() => this.store.putPlain(row.chat_id, row.seq, row.pts, { kind: 'broken' }, null))
         continue
       }
+      seenRandomIds.add(ridKey)
       const { reactions, waiting } = await this.reactions(row.chat_id, row.seq, row.reactions)
       if (waiting) behind.add(row.chat_id)
       // 已经写过明文、回应仍缺密钥：没有变化
       if (row.retry && waiting) continue
       progress = true
       const body = toPlain(row.chat_id, row.seq, row.pts, row.sender_id, payload, reactions)
-      this.store.tx(() => this.store.putPlain(row.chat_id, row.seq, row.pts, body, payload.random_id, waiting))
+      writes.push(() => this.store.putPlain(row.chat_id, row.seq, row.pts, body, payload.random_id, waiting))
       if (payload.reply_to && !row.retry) replies.set(row.chat_id, [...(replies.get(row.chat_id) ?? []), payload.reply_to])
     }
-    for (const [chatId, seqs] of replies) this.hooks.onReplies(chatId, seqs)
     for (const p of this.store.cipherPreviews()) {
       if (pending.has(p.chat_id)) continue
       let payload = await this.decryptPayload(p.chat_id, p.top_sender_id, p.top_text, { kind: 'message' })
@@ -527,10 +545,17 @@ export class Secrets {
         payload === 'sealed' || payload === null
           ? null
           : payload.t === 'text'
-            ? { sender_id: p.top_sender_id, date: 0, kind: 'text', text: payload.text.slice(0, 100) }
+            ? { sender_id: p.top_sender_id, date: 0, kind: 'text', text: safeSlice(payload.text, 100) }
             : { sender_id: p.top_sender_id, date: 0, ...summarizeMedia(payload.media) }
-      this.store.tx(() => this.store.putPlainPreview(p.chat_id, p.pts, preview))
+      writes.push(() => this.store.putPlainPreview(p.chat_id, p.pts, preview))
     }
+    // 整批解密结果合并进单次事务提交，避免 200 次独立 OPFS 提交与 200 次 UI 广播风暴
+    if (writes.length > 0) {
+      this.store.tx(() => {
+        for (const write of writes) write()
+      })
+    }
+    for (const [chatId, seqs] of replies) this.hooks.onReplies(chatId, seqs)
     // 缺提交的会话：追上之后会再解一轮；同一个会话不重复触发
     for (const chatId of new Set([...pending, ...behind])) {
       if (this.waiting.has(chatId)) continue

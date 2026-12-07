@@ -16,6 +16,9 @@ export class UploadError extends Error {}
 /** 网络不通：保持待发送，重连后再传 */
 export class UploadOffline extends Error {}
 
+/** 服务端限流（429）：保持待发送，稍后再传 */
+export class UploadRateLimited extends Error {}
+
 /**
  * 上传一条消息里还没有对象键的媒体，每传完一个就调用 onUploaded 记下键（重启后不必重传）。
  * onProgress 的参数为 0–1。
@@ -130,6 +133,7 @@ async function sign(request: UploadRequest): Promise<UploadResponse['media']> {
   } catch {
     throw new UploadOffline()
   }
+  if (res.status === 429) throw new UploadRateLimited()
   if (!res.ok) throw new UploadError(`sign failed: ${res.status}`)
   return ((await res.json()) as UploadResponse).media
 }

@@ -160,5 +160,9 @@ export async function sealMedia(file: Blob, secret: string, role: MediaRole): Pr
 export async function openMedia(sealed: ArrayBuffer, secret: string, role: MediaRole): Promise<ArrayBuffer> {
   if (sealed.byteLength < SEALED_MEDIA_OVERHEAD) throw new Error('sealed media too short')
   const key = await aesKey(fromBase64(secret), 'decrypt')
-  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: sealed.slice(0, 12), additionalData: mediaContext(role) }, key, sealed.slice(12))
+  return crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: new Uint8Array(sealed, 0, 12), additionalData: mediaContext(role) },
+    key,
+    new Uint8Array(sealed, 12),
+  )
 }

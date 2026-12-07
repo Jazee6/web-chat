@@ -15,27 +15,23 @@ import {
   isGroupChatId,
   parsePrivateChatId,
   parseSecretChatId,
+  privateChatId,
   randomToken,
-  summarizeMedia,
   type Call,
   type CallResult,
   type CallSlot,
   type GroupCall,
   type SimulcastRid,
   type ChatDiff,
-  type ChatEvent,
   type ChatInfo,
   type ChatKind,
   type ForwardFrom,
   type InvitePreview,
   type LinkPreview,
   type Media,
-  type MemberRole,
   type Message,
   type MessageBody,
   type MessageEntity,
-  type PinExcerpt,
-  REACTIONS,
   type ReactionEmoji,
   type Reactions,
   type SecretCommit,
@@ -44,222 +40,53 @@ import {
   type ServiceAction,
   type TypingAction,
 } from 'shared/protocol'
-import { mediaKeys, previewKeys } from './media'
+import {
+  BLOCK_KEY,
+  CALL_KEY,
+  CHAT_MIGRATIONS,
+  COMMITS_PAGE,
+  DELETED_KEY,
+  DEVICES_KEY,
+  FANOUT_CONCURRENCY,
+  GROUP_CALL_KEY,
+  INVITE_KEY,
+  OUTBOX_BATCH,
+  OUTBOX_TTL_MS,
+  SECRET_KEY,
+  SECRET_SLOT_KEY,
+  callRandomId,
+  earliestLostAt,
+  excerpt,
+  hangUpResult,
+  onDevice,
+  randomSafeInt,
+  retryDelay,
+  rowKeys,
+  sameToken,
+  service,
+  setReaction,
+  type CallState,
+  type ChatSnapshot,
+  type CommitRow,
+  type Content,
+  type FanoutEvent,
+  type GroupCallState,
+  type GroupParticipant,
+  type Member,
+  type MemberRow,
+  type MessageRow,
+  type OutboxRow,
+  type RetryRow,
+  type SecretMeta,
+  type Wrote,
+} from './chat-helpers'
+import { deleteR2Keys, previewKeys } from './media'
+import { RateLimiter } from './rate-limit'
 import { err, ok, pool, type Result } from './result'
 import { Sfu, SfuError, unpackSdp } from './sfu'
-import { Sql, migrate } from './sql'
+import { Sql, hasSchema, migrate } from './sql'
 
-const FANOUT_CONCURRENCY = 6
-const BLOCK_KEY = 'block:'
-/** info 里邀请链接令牌的键 */
-const INVITE_KEY = 'invite'
-/** info 里进行中的一对一通话的键 */
-const CALL_KEY = 'call'
-/** info 里进行中的群组通话的键 */
-const GROUP_CALL_KEY = 'group_call'
-/** info 里秘密聊天的成员状态（纪元、组里的设备、要重新加入的设备）的键 */
-const SECRET_KEY = 'secret'
-/** info 里秘密聊天一方现有设备的键前缀：devices:{user_id} */
-const DEVICES_KEY = 'devices:'
-/** info 里秘密聊天已被删除的标记：消息与提交都已删掉，只留成员用于扇出删除 */
-const DELETED_KEY = 'deleted'
-/** 一次最多返回多少个提交 */
-const COMMITS_PAGE = 100
-const RETRY_BASE_MS = 1000
-const RETRY_MAX_MS = 60 * 60 * 1000
-/** 重试队列里的事件最多保留多久：UserDO 连续失败这么久基本是代码问题，丢弃并记日志 */
-const OUTBOX_TTL_MS = 7 * 24 * 60 * 60 * 1000
-/** Alarm 重试时一次 RPC 最多合并多少行 */
-const OUTBOX_BATCH = 50
-/** 置顶服务消息里记下的被置顶文本最多多少个字符 */
-const EXCERPT_LENGTH = 100
-
-/**
- * 消息行。秘密聊天的消息（kind = cipher）：text 为密文，media 为加密后上传的对象键（string[] 的 JSON，撤回与删除时据此删除），
- * reactions 为 user_id → 加密的回应
- */
-type MessageRow = {
-  seq: number
-  pts: number
-  sender_id: string
-  random_id: number
-  date: number
-  kind: string
-  text: string | null
-  /** 文本消息的提及（MessageEntity[] 的 JSON）；没有为 NULL */
-  entities: string | null
-  /** 媒体消息的 media（JSON） */
-  media: string | null
-  action: string | null
-  reply_to: number | null
-  edit_date: number | null
-  /** 回应（Reactions 的 JSON）；没有回应为 NULL */
-  reactions: string | null
-  /** 置顶的时间；没有置顶为 NULL */
-  pinned_at: number | null
-  /** 转发来源（ForwardFrom 的 JSON）；不是转发来的为 NULL */
-  fwd_from: string | null
-  /** 链接预览（LinkPreview 的 JSON），只有纯链接的文本消息可能有；没有为 NULL */
-  preview: string | null
-}
-
-/** left_seq 不为 null 表示前成员：可以读到这条（自己离开的服务消息）为止；last_read_seq 只在私聊中维护 */
-type Member = { role: MemberRole; joined_at: number; left_seq: number | null; last_read_seq: number }
-type MemberRow = Member & { user_id: string }
-
-/** 待重试的扇出事件，按入队顺序（id）投递 */
-type OutboxRow = { id: number; user_id: string; events: string; created_at: number }
-/** 每个有待重试事件的用户一行：重试次数与下次重试时间，入队、提前、退避都只写这 1 行 */
-type RetryRow = { user_id: string; attempts: number; next_at: number }
-
-/**
- * 进行中（响铃或已接听）的一对一通话，存在 info 的 call 键里：ChatDO 没有长连接，空闲后会被逐出。
- * caller_device / callee_device 为通话所在的设备（被叫方接听前为 null）。
- * deadline 为响铃超时，或通话所在设备断开后的认领期限，由 Alarm 处理；lost_at 为设备断开的时间，超时结束时时长算到这里
- */
-type CallState = {
-  call_id: string
-  caller_id: string
-  callee_id: string
-  caller_device: string
-  callee_device: string | null
-  started_at: number
-  accepted_at: number | null
-  deadline: number | null
-  lost_at: number | null
-}
-
-/**
- * 群组通话的一个参与者。session_id 为他在 SFU 上的 session（第一次发布或拉取时才建），
- * tracks 为已发布的媒体（SFU 上的 track 名与他那端收发器的 mid）。lost_at 为所在设备断开的时间，CALL_GRACE_MS 内没认领回来即离开
- */
-type GroupParticipant = {
-  device_id: string
-  session_id: string | null
-  tracks: Partial<Record<CallSlot, { name: string; mid: string }>>
-  muted: boolean
-  joined_at: number
-  lost_at: number | null
-}
-
-/** 进行中的群组通话，存在 info 的 group_call 键里（每次变化 1 行写入）。seq 为通话记录，joined 为加入过的人 */
-type GroupCallState = {
-  call_id: string
-  started_by: string
-  started_at: number
-  seq: number
-  joined: string[]
-  participants: Record<string, GroupParticipant>
-}
-
-/** 秘密聊天的成员状态，存在 info 的 secret 键里：当前纪元、组里的设备、要先移除再重新加入的设备 */
-type SecretMeta = { epoch: number; leaves: SecretDevice[]; resets: string[] }
-
-type CommitRow = {
-  epoch: number
-  sender_id: string
-  device_id: string
-  date: number
-  data: string | null
-  welcome: string | null
-  /** SecretDevice[] 的 JSON */
-  adds: string
-  /** device_id[] 的 JSON */
-  removes: string
-}
-
-/**
- * 扇出给成员 UserDO 的事件：会话事件，私聊中对方的已读位置（不占 chat_pts），
- * 以及秘密聊天被删除（双方的对话一并删除）
- */
-export type FanoutEvent = ChatEvent | { type: 'peer_read'; max_seq: number } | { type: 'chat_deleted' }
-
-/** 扇出时随事件一起带给成员 UserDO 的会话资料，用于维护对话行 */
-export type ChatSnapshot = { kind: ChatKind; title: string | null }
-
-/**
- * 发送的内容：文本（可带提及与链接预览，链接预览由 UserDO 校验），或已上传的媒体（相册或一个文件）。
- * 转发来的带 fwd_from：提及原样保留（指向别的会话的人），但不算提及
- */
-export type Content = ({ text: string; entities?: MessageEntity[]; preview?: LinkPreview } | { media: Media[] }) & { fwd_from?: ForwardFrom }
-
-/** 产生一条消息的写操作的结果；发起者的 UserDO 据此更新自己的对话行 */
-export type Wrote = { message: Message; chat: ChatSnapshot }
-
-function retryDelay(attempts: number): number {
-  return Math.min(RETRY_BASE_MS * 2 ** attempts, RETRY_MAX_MS)
-}
-
-/** 表结构迁移：第 i 项把版本 i 升到 i + 1，见 sql.ts 的 migrate */
-const MIGRATIONS = [
-  // v1
-  [
-    `CREATE TABLE info (
-      key   TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    ) STRICT, WITHOUT ROWID`,
-    `CREATE TABLE members (
-      user_id       TEXT PRIMARY KEY,
-      role          TEXT NOT NULL,
-      joined_at     INTEGER NOT NULL,
-      left_seq      INTEGER,
-      last_read_seq INTEGER NOT NULL DEFAULT 0
-    ) STRICT, WITHOUT ROWID`,
-    `CREATE TABLE messages (
-      seq       INTEGER PRIMARY KEY,
-      pts       INTEGER NOT NULL,
-      sender_id TEXT NOT NULL,
-      random_id INTEGER NOT NULL,
-      date      INTEGER NOT NULL,
-      kind      TEXT NOT NULL,
-      text      TEXT,
-      entities  TEXT,
-      media     TEXT,
-      action    TEXT,
-      reply_to  INTEGER,
-      edit_date INTEGER,
-      reactions TEXT,
-      pinned_at INTEGER,
-      fwd_from  TEXT,
-      preview   TEXT
-    ) STRICT`,
-    'CREATE INDEX messages_by_pts ON messages(pts)',
-    // 部分索引：只有置顶着的消息进索引，置顶与取消置顶各多写 1 行，其余写入不受影响
-    'CREATE INDEX messages_pinned ON messages(pinned_at) WHERE pinned_at IS NOT NULL',
-    // 秘密聊天的提交：每个纪元一行，按纪元取
-    `CREATE TABLE commits (
-      epoch     INTEGER PRIMARY KEY,
-      sender_id TEXT NOT NULL,
-      device_id TEXT NOT NULL,
-      date      INTEGER NOT NULL,
-      data      TEXT,
-      welcome   TEXT,
-      adds      TEXT NOT NULL,
-      removes   TEXT NOT NULL
-    ) STRICT`,
-    `CREATE TABLE fanout_outbox (
-      id       INTEGER PRIMARY KEY,
-      user_id  TEXT NOT NULL,
-      events   TEXT NOT NULL,
-      attempts INTEGER NOT NULL,
-      next_at  INTEGER NOT NULL
-    ) STRICT`,
-  ],
-  // v2：同一用户的事件按顺序重试，重试状态按用户存一行（fanout_retry）；
-  // 事件行记下入队时间，超过 OUTBOX_TTL_MS 丢弃，已有的行从迁移时算起
-  [
-    `CREATE TABLE fanout_retry (
-      user_id  TEXT PRIMARY KEY,
-      attempts INTEGER NOT NULL,
-      next_at  INTEGER NOT NULL
-    ) STRICT, WITHOUT ROWID`,
-    'INSERT INTO fanout_retry (user_id, attempts, next_at) SELECT user_id, max(attempts), min(next_at) FROM fanout_outbox GROUP BY user_id',
-    'ALTER TABLE fanout_outbox ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0',
-    'UPDATE fanout_outbox SET created_at = unixepoch() * 1000',
-    'ALTER TABLE fanout_outbox DROP COLUMN attempts',
-    'ALTER TABLE fanout_outbox DROP COLUMN next_at',
-  ],
-]
+export type { ChatSnapshot, Content, FanoutEvent, Wrote }
 
 export class ChatDO extends DurableObject<Env> {
   readonly sql: Sql
@@ -284,11 +111,19 @@ export class ChatDO extends DurableObject<Env> {
   private devices: Map<string, string[]>
   /** 秘密聊天已被删除：对谁都不存在 */
   private deleted: boolean
+  /** 仅私聊 ChatDO（p:min:max）使用：当前这对用户活跃的秘密聊天 ID */
+  private secretSlot: string | null
+  /** 表结构是否已初始化（懒迁移：只读探测未创建的 DO 时不建表、不写 KV） */
+  private schemaReady: boolean
+  /** 按用户限流（内存令牌桶，零存储写入） */
+  private readonly limiter = new RateLimiter()
   private topSeq: number
   private chatPts: number
   /** `${sender_id}:${random_id}` → 首次写入的消息，按时间顺序插入 */
   private recent = new Map<string, { date: number; message: Message }>()
   private initializing: Promise<Result<null>> | null = null
+  /** 正在创建中的 SFU session，按 callId:userId:deviceId 去重，防止并发 publish + pull 建双 session */
+  private sessionCreations = new Map<string, Promise<string>>()
   /** 待扇出的事件，按目标用户合并 */
   private pending = new Map<string, FanoutEvent[]>()
   private flushing: Promise<void> | null = null
@@ -300,7 +135,26 @@ export class ChatDO extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
     this.sql = new Sql(ctx.storage.sql)
-    migrate(ctx.storage, MIGRATIONS)
+    this.sfu = new Sfu(env)
+    this.schemaReady = hasSchema(ctx.storage)
+    if (!this.schemaReady) {
+      this.chatId = null
+      this.kind = null
+      this.title = null
+      this.invite = null
+      this.call = null
+      this.groupCall = null
+      this.blockers = new Set()
+      this.secret = null
+      this.secretSlot = null
+      this.devices = new Map()
+      this.deleted = false
+      this.members = new Map()
+      this.topSeq = 0
+      this.chatPts = 0
+      return
+    }
+    migrate(ctx.storage, CHAT_MIGRATIONS)
 
     const info = new Map(this.sql.all<{ key: string; value: string }>('SELECT key, value FROM info').map((r) => [r.key, r.value]))
     this.chatId = info.get('chat_id') ?? null
@@ -309,9 +163,9 @@ export class ChatDO extends DurableObject<Env> {
     this.invite = info.get(INVITE_KEY) ?? null
     this.call = info.has(CALL_KEY) ? (JSON.parse(info.get(CALL_KEY)!) as CallState) : null
     this.groupCall = info.has(GROUP_CALL_KEY) ? (JSON.parse(info.get(GROUP_CALL_KEY)!) as GroupCallState) : null
-    this.sfu = new Sfu(env)
     this.blockers = new Set([...info.keys()].filter((k) => k.startsWith(BLOCK_KEY)).map((k) => k.slice(BLOCK_KEY.length)))
     this.secret = info.has(SECRET_KEY) ? (JSON.parse(info.get(SECRET_KEY)!) as SecretMeta) : null
+    this.secretSlot = info.get(SECRET_SLOT_KEY) ?? null
     this.devices = new Map(
       [...info].filter(([k]) => k.startsWith(DEVICES_KEY)).map(([k, value]) => [k.slice(DEVICES_KEY.length), JSON.parse(value) as string[]]),
     )
@@ -326,6 +180,17 @@ export class ChatDO extends DurableObject<Env> {
     this.topSeq = tops?.seq ?? 0
     this.chatPts = tops?.pts ?? 0
     this.loadRecent()
+  }
+
+  /** 首次写入前建表：陌生或无效 chat_id 的只读探测不触发建表和 KV 写入 */
+  private ensureSchema() {
+    if (this.schemaReady) return
+    migrate(this.ctx.storage, CHAT_MIGRATIONS)
+    this.schemaReady = true
+  }
+
+  private allow(userId: string, bucket = 'write', capacity = 60, refill = 20): boolean {
+    return this.limiter.take(`${bucket}:${userId}`, capacity, refill)
   }
 
   // ---------- 状态 ----------
@@ -495,12 +360,14 @@ export class ChatDO extends DurableObject<Env> {
   }
 
   private putInfo(entries: Record<string, string>) {
+    this.ensureSchema()
     for (const [key, value] of Object.entries(entries)) {
       this.sql.run('INSERT INTO info (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value', key, value)
     }
   }
 
   private putMember(userId: string, member: Member) {
+    this.ensureSchema()
     this.sql.run(
       `INSERT INTO members (user_id, role, joined_at, left_seq) VALUES (?, ?, ?, ?)
        ON CONFLICT (user_id) DO UPDATE SET role = excluded.role, joined_at = excluded.joined_at, left_seq = excluded.left_seq`,
@@ -529,10 +396,10 @@ export class ChatDO extends DurableObject<Env> {
 
   // ---------- 拉黑 ----------
 
-  /** 由拉黑者的 UserDO 调用，记下或清除拉黑（1 行写入）。会话初始化之前也可以记 */
-  async setBlock(chatId: string, userId: string, blocked: boolean): Promise<Result<null>> {
+  /** 由拉黑者的 UserDO 调用，记下或清除拉黑（1 行写入）。会话初始化之前也可以记；私聊返回当前活跃的秘密聊天 ID 便于联动 */
+  async setBlock(chatId: string, userId: string, blocked: boolean): Promise<Result<{ secret_chat: string | null }>> {
     if (!chatPair(chatId)?.includes(userId)) return err('forbidden')
-    if (blocked === this.blockers.has(userId)) return ok(null)
+    if (blocked === this.blockers.has(userId)) return ok({ secret_chat: this.secretSlot })
     if (blocked) {
       this.putInfo({ [BLOCK_KEY + userId]: '1' })
       this.blockers.add(userId)
@@ -543,7 +410,30 @@ export class ChatDO extends DurableObject<Env> {
       this.sql.run('DELETE FROM info WHERE key = ?', BLOCK_KEY + userId)
       this.blockers.delete(userId)
     }
+    return ok({ secret_chat: this.secretSlot })
+  }
+
+  /**
+   * 仅由私聊 ChatDO（p:min:max）承担：原子占坑当前活跃的秘密聊天（1 行写入），防止双方并发创建两个秘密聊天，
+   * 并在拉黑期间直接拒绝（0 写入）
+   */
+  async claimSecretSlot(chatId: string, requesterId: string, secretChatId: string): Promise<Result<null>> {
+    const pair = parsePrivateChatId(chatId)
+    const spair = parseSecretChatId(secretChatId)
+    if (!pair?.includes(requesterId) || !spair || pair[0] !== spair[0] || pair[1] !== spair[1]) return err('forbidden')
+    if (this.blockers.size > 0) return err('blocked')
+    if (this.secretSlot !== null && this.secretSlot !== secretChatId) return err('bad_request')
+    if (this.secretSlot === secretChatId) return ok(null)
+    this.putInfo({ [SECRET_SLOT_KEY]: secretChatId })
+    this.secretSlot = secretChatId
     return ok(null)
+  }
+
+  /** 仅由私聊 ChatDO（p:min:max）承担：秘密聊天删除时释放槽位 */
+  async releaseSecretSlot(_chatId: string, secretChatId: string): Promise<void> {
+    if (this.secretSlot !== secretChatId) return
+    this.sql.run('DELETE FROM info WHERE key = ?', SECRET_SLOT_KEY)
+    this.secretSlot = null
   }
 
   /** 私聊的第一条消息落库前初始化：校验对方存在，写入 info 与两名成员 */
@@ -553,6 +443,8 @@ export class ChatDO extends DurableObject<Env> {
       if (!pair || !pair.includes(senderId)) return err('forbidden')
       const peerId = pair[0] === senderId ? pair[1] : pair[0]
       if ((await this.missingUsers([peerId])).length > 0) return err('not_found')
+      // await 期间可能已被拉黑：被拒绝的发送不写任何行（ADR-0007）
+      if (this.blockers.size > 0) return err('blocked')
       // await 期间可能已有其他请求完成了初始化
       if (!this.initialized) {
         const now = Date.now()
@@ -568,11 +460,23 @@ export class ChatDO extends DurableObject<Env> {
     return this.initializing
   }
 
-  /** 媒体的格式与归属由 UserDO 校验 */
-  async send(chatId: string, senderId: string, randomId: number, content: Content, replyTo?: number): Promise<Result<Wrote>> {
+  /** 媒体的格式与归属由 UserDO 校验；onlyReplay 为 true 时只允许命中去重，禁止以旧对象创建新消息 */
+  async send(
+    chatId: string,
+    senderId: string,
+    randomId: number,
+    content: Content,
+    replyTo?: number,
+    onlyReplay = false,
+  ): Promise<Result<Wrote>> {
     // 秘密聊天只收密文（sendSecret）
     if (this.kind === 'secret' || parseSecretChatId(chatId)) return err('bad_request')
+    // 确认丢了的重放先于限流：已经写入的消息不能因为限流被当成没发出去
+    const replay = this.initialized ? this.dedup(senderId, randomId) : null
+    if (replay) return replay
+    if (!this.allow(senderId)) return err('rate_limited')
     if (!this.initialized) {
+      if (onlyReplay) return err('media_expired')
       if (isGroupChatId(chatId)) return err('not_found')
       // 被拒绝的发送不写任何行，包括初始化
       if (parsePrivateChatId(chatId)?.includes(senderId) && this.blockers.size > 0) return err('blocked')
@@ -583,6 +487,7 @@ export class ChatDO extends DurableObject<Env> {
     // 因此被拒绝的发送一定没有写入，UserDO 据此删掉为它复制出来的媒体对象
     const dup = this.dedup(senderId, randomId)
     if (dup) return dup
+    if (onlyReplay) return err('media_expired')
     if (!this.isMember(senderId)) return err('forbidden')
     if (this.blockers.size > 0) return err('blocked')
     // 只能回复已经存在的消息（成员能读到全部历史）
@@ -608,6 +513,7 @@ export class ChatDO extends DurableObject<Env> {
    * 链接预览在链接没变（去掉首尾空白后相同）时保留，否则去掉，卡片图片随之删除
    */
   async edit(chatId: string, userId: string, seq: number, text: string, entities?: MessageEntity[]): Promise<Result<Wrote | null>> {
+    if (!this.allow(userId)) return err('rate_limited')
     if (this.kind === 'secret') return err('bad_request')
     // 编辑会推给对方，拉黑期间等同于发消息；撤回不受影响
     if (this.blockers.size > 0) return err('blocked')
@@ -626,11 +532,11 @@ export class ChatDO extends DurableObject<Env> {
     return res
   }
 
-  /** R2 的删除操作免费；删除失败的只记日志（已发送的对象不在 p/ 下，生命周期规则管不到） */
+  /** R2 的删除操作免费；按 R2 单次 1,000 键上限分片删除，删除失败的只记日志 */
   private deleteMedia(keys: string[]) {
     if (keys.length === 0) return
     this.ctx.waitUntil(
-      this.env.MEDIA.delete(keys).catch((e: unknown) => console.error('media delete failed', { chat_id: this.chatId, error: String(e) })),
+      deleteR2Keys(this.env.MEDIA, keys).catch((e: unknown) => console.error('media delete failed', { chat_id: this.chatId, error: String(e) })),
     )
   }
 
@@ -639,6 +545,7 @@ export class ChatDO extends DurableObject<Env> {
    * 媒体对象随之删除（R2 的删除操作免费），已经泄露的地址也就失效了；删除失败的只记日志
    */
   async recall(chatId: string, userId: string, seq: number): Promise<Result<Wrote | null>> {
+    if (!this.allow(userId)) return err('rate_limited')
     let keys: string[] = []
     const res = await this.change(chatId, userId, seq, RECALL_WINDOW_MS, (row) => {
       if (row.kind === 'recalled') return ok(null)
@@ -687,6 +594,7 @@ export class ChatDO extends DurableObject<Env> {
    * 回应会推给对方，私聊拉黑期间等同于发消息
    */
   async react(_chatId: string, userId: string, seq: number, emoji: ReactionEmoji | null): Promise<Result<Wrote | null>> {
+    if (!this.allow(userId)) return err('rate_limited')
     if (!this.initialized) return err('not_found')
     if (this.kind === 'secret') return err('bad_request')
     if (!this.isMember(userId)) return err('forbidden')
@@ -718,6 +626,7 @@ export class ChatDO extends DurableObject<Env> {
    * 已经置顶着时不写入；私聊拉黑期间等同于发消息。pinned 为改写后的消息，重放请求时为 null
    */
   async pin(_chatId: string, actorId: string, randomId: number, seq: number): Promise<Result<(Wrote & { pinned: Message | null }) | null>> {
+    if (!this.allow(actorId)) return err('rate_limited')
     if (!this.initialized) return err('not_found')
     if (!this.isMember(actorId)) return err('forbidden')
     const dup = this.dedup(actorId, randomId)
@@ -737,6 +646,7 @@ export class ChatDO extends DurableObject<Env> {
 
   /** 取消置顶：只改写消息本身（2 行；部分索引里删掉一项不计入写入），不产生服务消息；没有置顶时不写入 */
   async unpin(_chatId: string, actorId: string, seq: number): Promise<Result<Wrote | null>> {
+    if (!this.allow(actorId)) return err('rate_limited')
     if (!this.initialized) return err('not_found')
     if (!this.isMember(actorId)) return err('forbidden')
     if (!this.canPin(actorId)) return err('forbidden')
@@ -750,7 +660,7 @@ export class ChatDO extends DurableObject<Env> {
    * 改写一条消息（2 行写入：messages 本身 + messages_by_pts 索引），并扇出给当前成员。
    * 前成员不在扇出范围内，打开只读对话时由 sync.chat 补齐。
    */
-  private rewrite(next: MessageRow, actorId: string): Wrote {
+  private rewrite(next: MessageRow, actorId: string, extraTargets: Iterable<string> = []): Wrote {
     const changed: MessageRow = { ...next, pts: ++this.chatPts }
     this.sql.run(
       `UPDATE messages SET pts = ?, kind = ?, text = ?, entities = ?, media = ?, action = ?, reply_to = ?, edit_date = ?, reactions = ?,
@@ -763,7 +673,8 @@ export class ChatDO extends DurableObject<Env> {
     if (recent) recent.message = this.toMessage(changed, changed.sender_id)
 
     const event: FanoutEvent = { type: 'update_message', message: this.toMessage(changed, '') }
-    for (const id of this.currentMembers()) if (id !== actorId) this.enqueue(id, [event])
+    const targets = new Set([...this.currentMembers(), ...extraTargets])
+    for (const id of targets) if (id !== actorId) this.enqueue(id, [event])
     this.scheduleFlush()
     return { message: this.toMessage(changed, actorId), chat: this.snapshot }
   }
@@ -1058,6 +969,8 @@ export class ChatDO extends DurableObject<Env> {
       accepted_at: null,
       deadline: now + RING_TIMEOUT_MS,
       lost_at: null,
+      caller_lost_at: null,
+      callee_lost_at: null,
     }
     await this.putCall(state)
     let busy = false
@@ -1099,7 +1012,7 @@ export class ChatDO extends DurableObject<Env> {
     const c = this.call!
     this.call = null
     this.sql.run('DELETE FROM info WHERE key = ?', CALL_KEY)
-    const end = c.lost_at ?? Date.now()
+    const end = earliestLostAt(c) ?? Date.now()
     const duration = result === 'ended' ? { duration: Math.max(0, Math.round((end - c.accepted_at!) / 1000)) } : {}
     const action: ServiceAction = { type: 'call', call_id: c.call_id, result, ...duration }
     this.append(c.caller_id, callRandomId(c.call_id), service(action), this.currentMembers(), true)
@@ -1138,16 +1051,44 @@ export class ChatDO extends DurableObject<Env> {
       if (userId === cur.caller_id) this.finishCall('canceled')
       return
     }
-    if (cur.lost_at !== null) return
+    const isCaller = userId === cur.caller_id
+    const curSide = isCaller ? cur.caller_lost_at : cur.callee_lost_at
+    if (typeof curSide === 'number') return
     const now = Date.now()
-    await this.putCall({ ...cur, lost_at: now, deadline: now + CALL_GRACE_MS })
+    // 旧状态只有 lost_at：此刻断开的一方之前是连着的，那次断线只能是另一方的
+    const legacy = cur.caller_lost_at === undefined && cur.callee_lost_at === undefined ? cur.lost_at : null
+    const other = (isCaller ? cur.callee_lost_at : cur.caller_lost_at) ?? legacy
+    const next: CallState = {
+      ...cur,
+      caller_lost_at: isCaller ? now : other,
+      callee_lost_at: isCaller ? other : now,
+      lost_at: cur.lost_at,
+    }
+    const earliest = earliestLostAt(next)
+    next.lost_at = earliest
+    next.deadline = earliest !== null ? earliest + CALL_GRACE_MS : null
+    await this.putCall(next)
   }
 
-  /** 断线的设备重新连上后认领通话：取消认领期限（1 行写入）；通话已经结束返回 call_ended */
+  /** 断线的设备重新连上后认领通话：清除己方断线标记，若对方仍断线则保留对方期限（1 行写入）；通话已经结束返回 call_ended */
   async claimCall(_chatId: string, userId: string, deviceId: string, callId: string): Promise<Result<Call>> {
     const cur = this.call
     if (!cur || cur.call_id !== callId || !onDevice(cur, userId, deviceId)) return err('call_ended')
-    if (cur.lost_at !== null) await this.putCall({ ...cur, lost_at: null, deadline: cur.accepted_at === null ? cur.deadline : null })
+    const isCaller = userId === cur.caller_id
+    const hadLoss =
+      cur.lost_at !== null || (isCaller ? typeof cur.caller_lost_at === 'number' : typeof cur.callee_lost_at === 'number')
+    if (hadLoss) {
+      const next: CallState = {
+        ...cur,
+        caller_lost_at: isCaller ? null : (cur.caller_lost_at ?? null),
+        callee_lost_at: isCaller ? (cur.callee_lost_at ?? null) : null,
+        lost_at: null,
+      }
+      const earliest = earliestLostAt(next)
+      next.lost_at = earliest
+      next.deadline = cur.accepted_at === null ? cur.deadline : earliest !== null ? earliest + CALL_GRACE_MS : null
+      await this.putCall(next)
+    }
     return ok(this.toCall(this.call!))
   }
 
@@ -1179,12 +1120,12 @@ export class ChatDO extends DurableObject<Env> {
     return lost.length > 0 ? Math.min(...lost) : null
   }
 
-  /** 写群组通话的状态（1 行）；有人掉线时排上 Alarm */
-  private async putGroupCall(g: GroupCallState) {
+  /** 写群组通话的状态（1 行）；有人掉线时排上 Alarm（alarm 内统一排下一次时跳过） */
+  private async putGroupCall(g: GroupCallState, scheduleAlarm = true) {
     this.groupCall = g
     this.putInfo({ [GROUP_CALL_KEY]: JSON.stringify(g) })
     const deadline = this.groupDeadline(g)
-    if (deadline !== null) await this.armAlarm(deadline)
+    if (scheduleAlarm && deadline !== null) await this.armAlarm(deadline)
   }
 
   /**
@@ -1277,14 +1218,14 @@ export class ChatDO extends DurableObject<Env> {
    * 让一个人离开群组通话（离开、退群、被移除、掉线超时）：关掉他的 SFU session；最后一人离开时通话结束，
    * 通话记录改写为带时长的（按最后那人掉线或离开的时刻）
    */
-  private async dropParticipant(userId: string) {
+  private async dropParticipant(userId: string, scheduleAlarm = true) {
     const g = this.groupCall
     const p = g?.participants[userId]
     if (!g || !p) return
     this.closeSession(p.session_id)
     const { [userId]: _, ...rest } = g.participants
     if (Object.keys(rest).length > 0) {
-      await this.putGroupCall({ ...g, participants: rest })
+      await this.putGroupCall({ ...g, participants: rest }, scheduleAlarm)
       this.notifyGroupCall(false, [userId])
       return
     }
@@ -1299,15 +1240,24 @@ export class ChatDO extends DurableObject<Env> {
         duration: Math.max(0, Math.round((end - g.started_at) / 1000)),
         joined: g.joined,
       }
-      // 所有成员（包括发起者）都要收到这条改写，不排除动作者
-      this.rewrite({ ...row, action: JSON.stringify(action) }, '')
+      // 所有当前成员与所有曾加入过本次通话的人（含通话期间已退群/被移出者）都要收到改写以记入最近通话
+      this.rewrite({ ...row, action: JSON.stringify(action) }, '', g.joined)
     }
     this.notifyGroupCall(false, [userId])
   }
 
-  /** 参与者的 SFU session，没有就建一个（不写库，由调用方随后一起写） */
-  private async sessionOf(p: GroupParticipant): Promise<string> {
-    return p.session_id ?? (await this.sfu.newSession())
+  /** 参与者的 SFU session，没有就建一个并按 callId:userId:deviceId 去重（防并发 publish + pull 建双 session） */
+  private sessionOf(userId: string, deviceId: string, callId: string, p: GroupParticipant): Promise<string> {
+    if (p.session_id) return Promise.resolve(p.session_id)
+    const key = `${callId}:${userId}:${deviceId}`
+    let pending = this.sessionCreations.get(key)
+    if (!pending) {
+      pending = this.sfu.newSession().finally(() => {
+        if (this.sessionCreations.get(key) === pending) this.sessionCreations.delete(key)
+      })
+      this.sessionCreations.set(key, pending)
+    }
+    return pending
   }
 
   /** SFU 操作期间这个人可能已经离开或换了设备：还在就按 update 改写他的状态（1 行），否则返回 null */
@@ -1345,7 +1295,7 @@ export class ChatDO extends DurableObject<Env> {
     if (!sdp || new Set(tracks.map((t) => t.slot)).size !== tracks.length) return err('bad_request')
     const named = tracks.map((t) => ({ ...t, name: `${t.slot}-${randomToken().slice(0, 8)}` }))
     const res = await this.sfuOp(async () => {
-      const session = await this.sessionOf(p)
+      const session = await this.sessionOf(userId, deviceId, callId, p)
       return { session, answer: await this.sfu.publish(session, { type: 'offer', sdp }, named) }
     })
     if (!res.ok) return res
@@ -1412,7 +1362,7 @@ export class ChatDO extends DurableObject<Env> {
     const found = resolved.filter((r) => r !== null)
     if (found.length === 0) return ok({ sdp: null, tracks: wanted.map((w) => ({ user_id: w.user_id, slot: w.slot, error: 'gone' as const })) })
     const res = await this.sfuOp(async () => {
-      const session = await this.sessionOf(p)
+      const session = await this.sessionOf(userId, deviceId, callId, p)
       const pulled = await this.sfu.pull(
         session,
         found.map((f) => ({ session: f.session, name: f.name, ...(f.slot === 'camera' ? { rid: f.rid ?? 'h' } : {}) })),
@@ -1557,7 +1507,8 @@ export class ChatDO extends DurableObject<Env> {
     const pair = parseSecretChatId(chatId)
     if (!pair?.includes(creatorId)) return err('forbidden')
     const peerId = pair[0] === creatorId ? pair[1] : pair[0]
-    if (adds.some((d) => !pair.includes(d.user_id) || d.device_id === deviceId)) return err('bad_request')
+    const addIds = new Set(adds.map((d) => d.device_id))
+    if (addIds.size !== adds.length || adds.some((d) => !pair.includes(d.user_id) || d.device_id === deviceId)) return err('bad_request')
     const check = (): Result<Wrote> | null => {
       if (!this.initialized && !this.deleted) return null
       return this.dedup(creatorId, randomId) ?? err('bad_request')
@@ -1567,8 +1518,18 @@ export class ChatDO extends DurableObject<Env> {
     if ((await this.missingUsers([peerId])).length > 0) return err('not_found')
     if (await this.env.USER.getByName(peerId).hasBlocked(creatorId)) return err('blocked')
     const [mine, theirs] = await Promise.all(pair.map((id) => this.env.USER.getByName(id).secretDevices(id)))
+    const byUser = new Map<string, string[]>([
+      [pair[0], mine!],
+      [pair[1], theirs!],
+    ])
+    if (adds.some((d) => !byUser.get(d.user_id)?.includes(d.device_id))) return err('bad_request')
     const late = check()
     if (late) return late
+    const pairChatId = privateChatId(pair[0], pair[1])
+    const slot = await this.env.CHAT.getByName(pairChatId).claimSecretSlot(pairChatId, creatorId, chatId)
+    if (!slot.ok) return slot
+    const afterSlot = check()
+    if (afterSlot) return afterSlot
 
     const now = Date.now()
     this.putInfo({
@@ -1579,10 +1540,7 @@ export class ChatDO extends DurableObject<Env> {
     })
     this.chatId = chatId
     this.kind = 'secret'
-    this.devices = new Map([
-      [pair[0], mine!],
-      [pair[1], theirs!],
-    ])
+    this.devices = byUser
     this.putSecret({ epoch: 1, leaves: [{ user_id: creatorId, device_id: deviceId }, ...adds], resets: [] })
     for (const id of pair) this.putMember(id, { role: 'member', joined_at: now, left_seq: null, last_read_seq: 0 })
     this.sql.run(
@@ -1591,6 +1549,15 @@ export class ChatDO extends DurableObject<Env> {
     )
     const message = this.append(creatorId, randomId, service({ type: 'secret_create' }), pair)
     return ok({ message, chat: this.snapshot })
+  }
+
+  /** 校验当前设备是否有权为该秘密聊天领取 KeyPackage（须为活跃秘密聊天、未拉黑且本设备在 MLS 组内） */
+  async canClaimSecret(_chatId: string, userId: string, deviceId: string): Promise<Result<null>> {
+    const check = this.checkSecret(userId)
+    if (!check.ok) return check
+    if (this.blockers.size > 0) return err('blocked')
+    if (!this.secret!.leaves.some((l) => l.user_id === userId && l.device_id === deviceId)) return err('forbidden')
+    return ok(null)
   }
 
   async secretStateOf(_chatId: string, userId: string): Promise<Result<SecretState>> {
@@ -1652,13 +1619,17 @@ export class ChatDO extends DurableObject<Env> {
       adding.add(d.device_id)
     }
 
+    const nextLeaves = [...s.leaves.filter((l) => !removing.has(l.device_id)), ...adds]
+    // 禁止把全部叶子清空（否则后续任何设备都无法再提交，会话永久锁死）
+    if (nextLeaves.length === 0) return err('bad_request')
+
     this.sql.run(
       'INSERT INTO commits (epoch, sender_id, device_id, date, data, welcome, adds, removes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       epoch, userId, deviceId, Date.now(), data, welcome ?? null, JSON.stringify(adds), JSON.stringify(removes),
     )
     this.putSecret({
       epoch,
-      leaves: [...s.leaves.filter((l) => !removing.has(l.device_id)), ...adds],
+      leaves: nextLeaves,
       resets: s.resets.filter((id) => !adding.has(id)),
     })
     if (adds.length > 0) {
@@ -1700,12 +1671,15 @@ export class ChatDO extends DurableObject<Env> {
     epoch: number,
     cipher: string,
     keys: string[] = [],
+    onlyReplay = false,
   ): Promise<Result<Wrote>> {
     const check = this.checkSecret(senderId)
     if (!check.ok) return check
-    // 确认丢了的重放仍返回原来的结果，即使纪元已经变了
+    // 确认丢了的重放仍返回原来的结果，即使纪元已经变了；先于限流
     const dup = this.dedup(senderId, randomId)
     if (dup) return dup
+    if (onlyReplay) return err('media_expired')
+    if (!this.allow(senderId)) return err('rate_limited')
     if (this.blockers.size > 0) return err('blocked')
     if (epoch !== this.secret!.epoch) return err('stale_epoch')
     const message = this.append(senderId, randomId, { kind: 'cipher', cipher }, this.currentMembers(), false, keys)
@@ -1714,6 +1688,7 @@ export class ChatDO extends DurableObject<Env> {
 
   /** 编辑自己的消息：整条换成新的密文（同样必须用当前纪元） */
   async editSecret(_chatId: string, userId: string, seq: number, epoch: number, cipher: string): Promise<Result<Wrote | null>> {
+    if (!this.allow(userId)) return err('rate_limited')
     const check = this.checkSecret(userId)
     if (!check.ok) return check
     if (this.blockers.size > 0) return err('blocked')
@@ -1727,6 +1702,7 @@ export class ChatDO extends DurableObject<Env> {
 
   /** 回应：每人一个加密的回应，null 为取消；没有变化时不写入 */
   async reactSecret(_chatId: string, userId: string, seq: number, epoch: number, cipher: string | null): Promise<Result<Wrote | null>> {
+    if (!this.allow(userId)) return err('rate_limited')
     const check = this.checkSecret(userId)
     if (!check.ok) return check
     if (this.blockers.size > 0) return err('blocked')
@@ -1748,7 +1724,11 @@ export class ChatDO extends DurableObject<Env> {
    * 通知另一方的 UserDO 删除对话；发起者的由它自己的 UserDO 处理
    */
   async deleteSecret(_chatId: string, userId: string): Promise<Result<null>> {
-    if (this.deleted && this.members.has(userId)) return ok(null)
+    // 重试：上次可能在释放槽位时失败了，再释放一次（释放是幂等的）
+    if (this.deleted && this.members.has(userId)) {
+      await this.releasePairSlot()
+      return ok(null)
+    }
     const check = this.checkSecret(userId)
     if (!check.ok) return check
     const keys = this.sql.all<MessageRow>("SELECT * FROM messages WHERE kind = 'cipher' AND media IS NOT NULL").flatMap(rowKeys)
@@ -1762,7 +1742,17 @@ export class ChatDO extends DurableObject<Env> {
     this.recent.clear()
     for (const id of this.currentMembers()) if (id !== userId) this.enqueue(id, [{ type: 'chat_deleted' }])
     this.scheduleFlush()
+    await this.releasePairSlot()
     return ok(null)
+  }
+
+  /** 释放私聊 ChatDO 上本秘密聊天占的槽位 */
+  private async releasePairSlot() {
+    const id = this.chatId
+    const pair = id ? parseSecretChatId(id) : null
+    if (!pair || !id) return
+    const pairChatId = privateChatId(pair[0], pair[1])
+    await this.env.CHAT.getByName(pairChatId).releaseSecretSlot(pairChatId, id)
   }
 
   // ---------- 查看者与输入中 ----------
@@ -1782,6 +1772,7 @@ export class ChatDO extends DurableObject<Env> {
 
   /** 输入中（打字或录音）：只转给正在查看的其他成员，不写库，也不等待送达 */
   async typing(chatId: string, userId: string, action: TypingAction): Promise<Result<null>> {
+    if (!this.allow(userId, 'typing', 15, 3)) return err('rate_limited')
     if (!this.canView(chatId, userId)) return err('forbidden')
     if (this.blockers.size > 0) return ok(null)
     const now = Date.now()
@@ -1812,6 +1803,7 @@ export class ChatDO extends DurableObject<Env> {
   async history(chatId: string, userId: string, beforeSeq: number | undefined, limit: number): Promise<Result<{ messages: Message[] }>> {
     const max = this.readLimit(chatId, userId)
     if (max === null) return err('forbidden')
+    if (!this.initialized) return ok({ messages: [] })
     const before = Math.min(beforeSeq ?? Infinity, max + 1, this.topSeq + 1)
     const rows = this.sql.all<MessageRow>('SELECT * FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?', before, limit)
     return ok({ messages: rows.reverse().map((r) => this.toMessage(r, userId)) })
@@ -1821,6 +1813,7 @@ export class ChatDO extends DurableObject<Env> {
   async getMessages(chatId: string, userId: string, seqs: number[]): Promise<Result<{ messages: Message[] }>> {
     const max = this.readLimit(chatId, userId)
     if (max === null) return err('forbidden')
+    if (!this.initialized) return ok({ messages: [] })
     const wanted = [...new Set(seqs)].filter((seq) => seq <= max)
     if (wanted.length === 0) return ok({ messages: [] })
     const rows = this.sql.all<MessageRow>(
@@ -1833,6 +1826,7 @@ export class ChatDO extends DurableObject<Env> {
   async diff(chatId: string, userId: string, pts: number, limit: number): Promise<Result<ChatDiff>> {
     const max = this.readLimit(chatId, userId)
     if (max === null) return err('forbidden')
+    if (!this.initialized) return ok({ too_long: false, messages: [], pts: 0, pinned: [] })
     const topSeq = Math.min(max, this.topSeq)
     const rows = this.sql.all<MessageRow>('SELECT * FROM messages WHERE pts > ? AND seq <= ? ORDER BY pts LIMIT ?', pts, topSeq, limit + 1)
     // 前成员也同步到最新的 chat_pts：离开前的消息之后被编辑或撤回，他的副本也跟着变。
@@ -1947,11 +1941,12 @@ export class ChatDO extends DurableObject<Env> {
 
   /** 先处理到期的通话，再重试扇出；期限提前取消（接听、认领回来）时 Alarm 照样响一次，什么都不做 */
   override async alarm() {
+    if (!this.schemaReady) return
     const now = Date.now()
     const call = this.call
     if (call?.deadline != null && call.deadline <= now) this.finishCall(call.accepted_at === null ? 'missed' : 'ended')
     for (const [id, p] of Object.entries(this.groupCall?.participants ?? {})) {
-      if (p.lost_at !== null && p.lost_at + CALL_GRACE_MS <= now) await this.dropParticipant(id)
+      if (p.lost_at !== null && p.lost_at + CALL_GRACE_MS <= now) await this.dropParticipant(id, false)
     }
     await this.retryFanout(now)
     const next = this.sql.one<{ at: number | null }>('SELECT min(next_at) AS at FROM fanout_retry')?.at ?? null
@@ -1959,60 +1954,4 @@ export class ChatDO extends DurableObject<Env> {
     const at = deadlines.length > 0 ? Math.min(...deadlines) : null
     if (at !== null) await this.ctx.storage.setAlarm(at)
   }
-}
-
-const service = (action: ServiceAction): MessageBody => ({ kind: 'service', action })
-
-/** 消息行上的媒体对象键：媒体消息取自 media，秘密聊天的消息里 media 本身就是键的列表 */
-function rowKeys(row: MessageRow): string[] {
-  if (!row.media) return []
-  return row.kind === 'cipher' ? (JSON.parse(row.media) as string[]) : mediaKeys(JSON.parse(row.media) as Media[])
-}
-
-/** 服务端自己写的服务消息（秘密聊天的设备加入）用的 random_id：不会被客户端重放，只需与发送者的其他 random_id 不撞 */
-function randomSafeInt(): number {
-  const [hi, lo] = crypto.getRandomValues(new Uint32Array(2))
-  return (hi! & 0x1fffff) * 2 ** 32 + lo!
-}
-
-/** 挂断的结果：接通后是结束；响铃中主叫方挂断是取消，被叫方挂断是拒绝 */
-function hangUpResult(c: CallState, userId: string): CallResult {
-  if (c.accepted_at !== null) return 'ended'
-  return userId === c.caller_id ? 'canceled' : 'declined'
-}
-
-/** 这台设备是不是通话所在的设备 */
-function onDevice(c: CallState, userId: string, deviceId: string): boolean {
-  return userId === c.caller_id ? c.caller_device === deviceId : userId === c.callee_id && c.callee_device === deviceId
-}
-
-/** 通话记录的 random_id：由通话 ID 确定性生成（取前 6 字节），重复结束不会写出第二条记录 */
-function callRandomId(callId: string): number {
-  const bytes = Uint8Array.from(atob(callId.slice(0, 8).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
-  return bytes.reduce((n, b) => n * 256 + b, 0)
-}
-
-/** 被置顶消息的摘要：文本截断，媒体消息见 summarizeMedia */
-function excerpt(row: MessageRow): PinExcerpt {
-  if (row.kind === 'text') return { kind: 'text', text: row.text!.slice(0, EXCERPT_LENGTH) }
-  return summarizeMedia(JSON.parse(row.media!) as Media[])
-}
-
-/** 比较邀请令牌，耗时与内容无关 */
-function sameToken(a: string, b: string): boolean {
-  const enc = new TextEncoder()
-  const x = enc.encode(a)
-  const y = enc.encode(b)
-  return x.byteLength === y.byteLength && crypto.subtle.timingSafeEqual(x, y)
-}
-
-/** 把 userId 的回应改成 emoji（null 为取消），返回新的 JSON：按 REACTIONS 的顺序，没有回应时为 null */
-function setReaction(cur: Reactions, userId: string, emoji: ReactionEmoji | null): string | null {
-  const next: Reactions = {}
-  for (const e of REACTIONS) {
-    const ids = (cur[e] ?? []).filter((id) => id !== userId)
-    if (e === emoji) ids.push(userId)
-    if (ids.length > 0) next[e] = ids
-  }
-  return Object.keys(next).length > 0 ? JSON.stringify(next) : null
 }

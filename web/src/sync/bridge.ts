@@ -219,6 +219,8 @@ export type OpError =
   | 'no_keys'
   /** 秘密聊天：本设备还没加入，暂时不能发 */
   | 'not_ready'
+  /** 请求过于频繁 */
+  | 'rate_limited'
   | 'internal'
 
 /** build 为标签页的构建版本：与同步 Worker 不一致时不处理，较旧的一方重载 */
@@ -280,6 +282,8 @@ export type LeaderMessage = { k: 'restart' } | { k: 'outdated' }
 
 export const topics = {
   dialogs: 'dialogs',
+  /** 单个对话的元数据（避免其他会话来消息触发当前打开会话重查） */
+  dialog: (chatId: string) => `dialog:${chatId}`,
   /** 用户资料与关系（联系人、备注名、拉黑） */
   users: 'users',
   outbox: 'outbox',

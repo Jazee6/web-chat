@@ -105,12 +105,24 @@ function syncPushInBackground() {
   return syncPush().catch((e: unknown) => console.warn('push subscription sync failed', e))
 }
 
+/** 等待已激活的 Service Worker，无 SW（隐私模式或注册失败）时超时返回 null，防止永不 resolve 挂死交互 */
+async function readySw(timeoutMs = 3000): Promise<ServiceWorkerRegistration | null> {
+  if (!('serviceWorker' in navigator)) return null
+  const existing = await navigator.serviceWorker.getRegistration().catch(() => undefined)
+  if (existing?.active) return existing
+  return Promise.race([
+    navigator.serviceWorker.ready.catch(() => null),
+    new Promise<null>((resolve) => setTimeout(resolve, timeoutMs, null)),
+  ])
+}
+
 /**
  * 本机开启时确保已订阅（权限已授予，不需要用户手势），否则退订，然后交给同步 Worker 上报。
  * 上报失败（离线）时同步 Worker 已记下，连上后再报，这里不必处理；下同
  */
 async function syncPush() {
-  const registration = await navigator.serviceWorker.ready
+  const registration = await readySw()
+  if (!registration) return
   let sub = await registration.pushManager.getSubscription()
   if (pushState() !== 'on') {
     await sub?.unsubscribe()
@@ -126,7 +138,9 @@ export async function enablePush(): Promise<boolean> {
   writeFlag(OFF_KEY, false)
   changed()
   if (permission !== 'granted') return false
-  const sub = await newSubscription(await navigator.serviceWorker.ready)
+  const registration = await readySw(5000)
+  if (!registration) throw new Error('Service Worker unavailable')
+  const sub = await newSubscription(registration)
   // 离线时同步 Worker 先记下，连上后上报
   await setPushSubscription(toKeys(sub)).catch(() => {})
   return true
@@ -135,14 +149,16 @@ export async function enablePush(): Promise<boolean> {
 export async function disablePush() {
   writeFlag(OFF_KEY, true)
   changed()
-  await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe()
+  const registration = await readySw()
+  await (await registration?.pushManager.getSubscription())?.unsubscribe()
   await setPushSubscription(null).catch(() => {})
 }
 
 /** 退出登录前：退掉本机的订阅并告知服务端，免得这个浏览器之后还收到本账号的通知。本机开关保持不变 */
 export async function releasePush() {
   if (!('PushManager' in window)) return
-  await (await (await navigator.serviceWorker.ready).pushManager.getSubscription())?.unsubscribe()
+  const registration = await readySw(2000)
+  await (await registration?.pushManager.getSubscription())?.unsubscribe()
   await setPushSubscription(null).catch(() => {})
 }
 

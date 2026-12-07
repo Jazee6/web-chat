@@ -5,6 +5,7 @@ import { clearBadge } from '@/features/notifications/badge'
 import { releasePush, resetPushOnDevice, restorePush } from '@/features/notifications/push'
 import { clearShare } from '@/features/share/stash'
 import { call, onWiped } from '@/sync/client'
+import { wipeLocalData } from '@/sync/local-data'
 
 const authClient = createAuthClient()
 
@@ -12,6 +13,10 @@ const PROVIDER_ID = 'idp'
 const ME_KEY = 'web-chat:me'
 /** 本设备在其他设备上被移除：不自动跳转 IdP（IdP 会话还在时会静默重新登录），先告知用户 */
 const REMOVED_KEY = 'web-chat:removed'
+/** 退出登录时同步 Worker 没删完本机数据：下次启动在显示任何页面之前删 */
+const WIPE_PENDING_KEY = 'web-chat:wipe-pending'
+/** 退出登录时最多等同步 Worker 删多久；超时照常跳转，剩下的留给下次启动 */
+const WIPE_WAIT_MS = 10_000
 
 export type Me = { id: string; name: string; email: string; image: string | null }
 
@@ -62,6 +67,50 @@ function wasRemoved() {
   }
 }
 
+function setWipePending(pending: boolean) {
+  try {
+    if (pending) localStorage.setItem(WIPE_PENDING_KEY, '1')
+    else localStorage.removeItem(WIPE_PENDING_KEY)
+  } catch {
+    // 存储不可用：只能指望 Worker 这次删完
+  }
+}
+
+function wipePending() {
+  try {
+    return localStorage.getItem(WIPE_PENDING_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 让同步 Worker 删除本地库。跳转会终止 Worker，所以要等它删完；它卡住或出错时不能拖住退出：
+ * 最多等 WIPE_WAIT_MS，没删完就留下标记，由下次启动的 finishWipe 删
+ */
+async function wipe() {
+  setWipePending(true)
+  const done = await Promise.race([
+    call('wipe', {}).then(
+      () => true,
+      () => false,
+    ),
+    new Promise<boolean>((r) => setTimeout(() => r(false), WIPE_WAIT_MS)),
+  ])
+  if (done) setWipePending(false)
+}
+
+/** 上次没删完的本机数据：Worker 还没启动，直接删；池文件被其他标签页的 Worker 占着时留到下次 */
+async function finishWipe() {
+  if (!wipePending()) return
+  try {
+    await wipeLocalData()
+    setWipePending(false)
+  } catch (e) {
+    console.warn('finishing local wipe failed', e)
+  }
+}
+
 /** 返回 null 表示明确未登录；网络错误时抛出 */
 async function fetchMe(): Promise<Me | null> {
   const { data, error } = await authClient.getSession()
@@ -76,6 +125,7 @@ async function fetchMe(): Promise<Me | null> {
  * 没有缓存才等待 get-session。
  */
 export async function bootstrap(): Promise<Boot> {
+  await finishWipe()
   // 退出登录、会话失效或本设备被移除后，本标签页重新走启动流程
   onWiped((reason) => {
     writeMe(null)
@@ -111,7 +161,7 @@ async function verify(cached: Me) {
     return
   }
   // 已退出或换了账号：删除本地库后重新启动
-  await call('wipe', {})
+  await wipe()
   writeMe(null)
   await clearDeviceState()
   location.reload()
@@ -146,7 +196,7 @@ export async function signOut() {
     restorePush()
     throw e
   }
-  await call('wipe', {})
+  await wipe()
   writeMe(null)
   await clearDeviceState()
   location.href = url ?? '/'

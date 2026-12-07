@@ -11,6 +11,42 @@ export { UserDO } from './user-do'
 
 const app = new Hono<{ Bindings: Env }>()
 
+/** 实用版安全响应头（见 06-auth-and-security.md）；HTTPS 生产下禁用内联脚本，本地 http 开发保留内联以兼容 Vite HMR */
+function buildCsp(https: boolean): string {
+  const scriptSrc = https ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
+  const connectSrc = https ? "connect-src 'self' wss: https:" : "connect-src 'self' ws: wss: http: https:"
+  return [
+    "default-src 'self'",
+    scriptSrc,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' blob: data: https:",
+    "media-src 'self' blob: https:",
+    connectSrc,
+    "worker-src 'self' blob:",
+    "font-src 'self' data:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ')
+}
+
+/** 统一补齐安全响应头（不覆盖 101 WebSocket 升级与路由已设的更严格 CSP，如 /api/link-preview/image 的 sandbox） */
+app.use(async (c, next) => {
+  await next()
+  if (!c.res || c.res.status === 101) return
+  const headers = new Headers(c.res.headers)
+  if (!headers.has('X-Content-Type-Options')) headers.set('X-Content-Type-Options', 'nosniff')
+  if (!headers.has('Referrer-Policy')) headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  if (!headers.has('Cross-Origin-Opener-Policy')) headers.set('Cross-Origin-Opener-Policy', 'same-origin')
+  if (!headers.has('Permissions-Policy')) {
+    headers.set('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()')
+  }
+  if (!headers.has('Content-Security-Policy')) {
+    headers.set('Content-Security-Policy', buildCsp(new URL(c.req.url).protocol === 'https:'))
+  }
+  c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers })
+})
+
 /** 必填的 vars 与机密（README § 环境变量）；VAPID、TURN、SFU 可选 */
 const REQUIRED = [
   'BETTER_AUTH_URL',
@@ -46,7 +82,7 @@ app.route('/api/media', media)
 app.route('/api/link-preview', linkPreview)
 
 app.get('/ws', async (c) => {
-  if (c.req.header('Upgrade') !== 'websocket') return c.text('expected websocket', 426)
+  if (c.req.header('Upgrade')?.toLowerCase() !== 'websocket') return c.text('expected websocket', 426)
   // CSWSH 防护：Origin 必须与本站一致
   if (c.req.header('Origin') !== new URL(c.env.BETTER_AUTH_URL).origin) return c.text('forbidden', 403)
   // 旧版本的客户端：浏览器看不到升级失败的 HTTP 状态，只能先接受再以专门的关闭码关闭。在鉴权之前判断，不花 CPU 校验会话

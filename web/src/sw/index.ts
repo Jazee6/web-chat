@@ -47,8 +47,8 @@ self.addEventListener('activate', (e) => {
     (async () => {
       const names = await caches.keys()
       await Promise.all(names.filter((n) => n.startsWith(SHELL_PREFIX) && n !== SHELL).map((n) => caches.delete(n)))
-      // 导航预加载：SW 启动的同时就发出导航请求，网络优先不必等 SW 启动
-      await self.registration.navigationPreload.enable()
+      // 导航预加载：SW 启动的同时就发出导航请求，网络优先不必等 SW 启动（Firefox 不支持 navigationPreload，需判空）
+      await self.registration.navigationPreload?.enable()
       await self.clients.claim()
     })(),
   )
@@ -71,7 +71,7 @@ self.addEventListener('fetch', (e) => {
     return
   }
   if (req.mode === 'navigate') e.respondWith(navigate(e))
-  else if (url.pathname.startsWith('/assets/')) e.respondWith(fromCache(req))
+  else if (url.pathname.startsWith('/assets/')) e.respondWith(fromCache(e))
 })
 
 /** 导航请求优先用预加载的响应，没有预加载（SW 还没激活、预加载未启用）才自己请求 */
@@ -112,9 +112,20 @@ async function receiveShare(req: Request): Promise<Response> {
   return Response.redirect('/share', 303)
 }
 
-/** 带哈希的资源内容不变：缓存优先，未预缓存的（开发或旧版本）走网络 */
-async function fromCache(req: Request): Promise<Response> {
-  return (await caches.match(req, { cacheName: SHELL })) ?? fetch(req)
+/** 带哈希的资源内容不变：缓存优先，未预缓存的懒加载/按需资源首次命中网络后写入当前版本外壳缓存 */
+async function fromCache(e: FetchEvent): Promise<Response> {
+  const hit = await caches.match(e.request, { cacheName: SHELL })
+  if (hit) return hit
+  const res = await fetch(e.request)
+  if (res.ok && res.type === 'basic') {
+    e.waitUntil(
+      caches
+        .open(SHELL)
+        .then((cache) => cache.put(e.request, res.clone()))
+        .catch(() => {}),
+    )
+  }
+  return res
 }
 
 // ---------- 推送通知 ----------

@@ -6,13 +6,15 @@ import * as v from 'valibot'
 import {
   DeleteMediaRequest,
   UploadRequest,
+  toBase64Url,
   type LinkPreview,
   type Media,
   type Sticker,
   type UploadResponse,
   type UploadTarget,
 } from 'shared/protocol'
-import { requestIdentity } from './auth'
+import { sameOriginAuth } from './http-auth'
+import { isolateLimiter } from './rate-limit'
 
 /** 预签名 PUT 的有效期：一次发送的所有对象要在这段时间内开始上传 */
 const UPLOAD_URL_TTL_S = 60 * 60
@@ -28,22 +30,38 @@ const EXTENSIONS: Record<string, string> = {
   'video/mp4': 'mp4',
 }
 
-/** 16 字节 → 22 个字符的 base64url（不带填充） */
-const base64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+/** R2 批量删除单次上限为 1,000 个键 */
+const R2_DELETE_LIMIT = 1000
+/** DO 内 R2 S3 请求超时：避免挂起阻止 DO 休眠 */
+const R2_TIMEOUT_MS = 10_000
+/** 保留的内部媒体文件名：普通文件上传时若同名，加 file- 前缀避免跨类型混淆 */
+const RESERVED_MEDIA_NAME = /^(?:photo|video|preview|voice|sticker|link|sealed)\.[A-Za-z0-9]+$/
 
 /**
  * 待发键：{前缀}p/{user_id}/{128bit 随机}/{文件名}。上传者 ID 在键里，发送与删除时据此校验归属；
  * 发送时复制到 m/ 下（shared/protocol 的 sentKey），没发出去的由桶的生命周期规则删除
  */
 function newKey(prefix: string, userId: string, name: string) {
-  return `${prefix}p/${userId}/${base64url(crypto.getRandomValues(new Uint8Array(16)))}/${name}`
+  return `${prefix}p/${userId}/${toBase64Url(crypto.getRandomValues(new Uint8Array(16)))}/${name}`
 }
 
 /** 键里的文件名只保留 URL 安全的字符；下载时的文件名由 Content-Disposition 给出 */
 export function safeName(name: string) {
   const cleaned = name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-100)
   return /^[._]*$/.test(cleaned) ? 'file' : cleaned
+}
+
+/** 普通文件的对象文件名：避开 photo/video/voice/sticker/link/sealed 等内部保留名 */
+function safeFileName(name: string) {
+  const safe = safeName(name)
+  return RESERVED_MEDIA_NAME.test(safe) ? `file-${safe}`.slice(-100) : safe
+}
+
+/** 按 R2 单次 1,000 键上限分片批量删除对象 */
+export async function deleteR2Keys(bucket: R2Bucket, keys: string[]): Promise<void> {
+  for (let i = 0; i < keys.length; i += R2_DELETE_LIMIT) {
+    await bucket.delete(keys.slice(i, i + R2_DELETE_LIMIT))
+  }
 }
 
 /** 贴纸对象的文件名 → 格式：添加贴纸时据此得出 mime，不信客户端 */
@@ -76,7 +94,11 @@ const objectUrl = (env: Env, key: string) => `https://${env.R2_ACCOUNT_ID}.r2.cl
  * 源对象不存在时返回 false，其他失败抛出
  */
 export async function copyObject(env: Env, src: string, dst: string): Promise<boolean> {
-  const res = await s3(env).fetch(objectUrl(env, dst), { method: 'PUT', headers: { 'x-amz-copy-source': `/${env.R2_BUCKET}/${src}` } })
+  const res = await s3(env).fetch(objectUrl(env, dst), {
+    method: 'PUT',
+    headers: { 'x-amz-copy-source': `/${env.R2_BUCKET}/${src}` },
+    signal: AbortSignal.timeout(R2_TIMEOUT_MS),
+  })
   // 带上响应正文：调用深度超限时 R2 也可能以 4xx 拒绝，正文里有原因
   if (!res.ok && res.status !== 404) throw new Error(`copy failed: ${res.status} ${(await res.text()).slice(0, 500)}`)
   // 不读的正文要取消，否则一直占着出站连接（同时最多 6 个）
@@ -88,7 +110,7 @@ export async function copyObject(env: Env, src: string, dst: string): Promise<bo
  * 对象是否存在：S3 HeadObject。走 S3 接口而不是 R2 绑定，本地开发时也查的是真实的桶（与预签名上传、复制一致）
  */
 export async function objectExists(env: Env, key: string): Promise<boolean> {
-  const res = await s3(env).fetch(objectUrl(env, key), { method: 'HEAD' })
+  const res = await s3(env).fetch(objectUrl(env, key), { method: 'HEAD', signal: AbortSignal.timeout(R2_TIMEOUT_MS) })
   await res.body?.cancel()
   if (res.status === 404) return false
   if (!res.ok) throw new Error(`head failed: ${res.status}`)
@@ -147,7 +169,7 @@ async function allSettled<T>(tasks: Promise<T>[]): Promise<T[]> {
 
 async function copyDir(randomId: number, key: string) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${randomId}:${key}`))
-  return base64url(new Uint8Array(digest).slice(0, 16))
+  return toBase64Url(new Uint8Array(digest).slice(0, 16))
 }
 
 const copyTarget = (prefix: string, userId: string, key: string, base: string) =>
@@ -189,18 +211,13 @@ async function presign(aws: AwsClient, env: Env, key: string, headers: Record<st
 export const media = new Hono<{ Bindings: Env; Variables: { userId: string } }>()
 
 // CSRF：只接受本站发起的请求；身份沿用 /ws 的 cookie 缓存校验，不初始化 better-auth
-media.use(async (c, next) => {
-  if (c.req.header('Origin') !== new URL(c.env.BETTER_AUTH_URL).origin) return c.text('forbidden', 403)
-  const identity = await requestIdentity(c.req.raw.headers)
-  if (!identity) return c.text('unauthorized', 401)
-  c.set('userId', identity.userId)
-  await next()
-})
+media.use(sameOriginAuth)
 
 media.post('/upload', async (c) => {
+  const userId = c.get('userId')
+  if (!isolateLimiter.take(`media:upload:${userId}`, 30, 2)) return c.text('too many requests', 429)
   const body = v.safeParse(UploadRequest, await c.req.json().catch(() => null))
   if (!body.success) return c.text('bad request', 400)
-  const userId = c.get('userId')
   const prefix = c.env.MEDIA_KEY_PREFIX
   // 同一个客户端复用签名密钥的缓存，一次请求只派生一次
   const aws = s3(c.env)
@@ -249,8 +266,8 @@ media.post('/upload', async (c) => {
         }),
       })
     } else {
-      // 文件一律作为附件下载：媒体域名与应用隔离，但仍不让 HTML / SVG 在浏览器里直接打开
-      const key = newKey(prefix, userId, safeName(m.name))
+      // 文件一律作为附件下载：媒体域名与应用隔离，但仍不让 HTML / SVG 在浏览器里直接打开；文件名避开内部保留名
+      const key = newKey(prefix, userId, safeFileName(m.name))
       result.media.push({
         main: await presign(aws, c.env, key, {
           'content-type': m.mime,

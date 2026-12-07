@@ -18,7 +18,7 @@ type Upd = { t: 'upd'; u: Update[] }        // 持久更新：带序号，可补
 type Evt = { t: 'evt'; e: Transient[] }     // 瞬时事件：输入中、在线状态；丢了无害
 ```
 
-`Method` 按领域分组：`sync.*`、`dialogs.*`、`messages.*`、`chats.*`、`users.*`、`contacts.*`、`devices.*`、`presence.*`、`calls.*`、`group_calls.*`。错误的 `user_ids` 只在 `blocked` 时出现，指出拉黑了发起者的人。媒体上传走 HTTP（见 [05](./05-media.md#上传)），不在 WS 协议内。
+`Method` 按领域分组：`sync.*`、`dialogs.*`、`messages.*`、`chats.*`、`users.*`、`contacts.*`、`stickers.*`、`settings.*`、`push.*`、`devices.*`、`presence.*`、`calls.*`、`group_calls.*`、`secrets.*`。错误的 `user_ids` 只在 `blocked` 时出现，指出拉黑了发起者的人；触发频率限制时返回 `rate_limited`。媒体上传走 HTTP（见 [05](./05-media.md#上传)），不在 WS 协议内。
 
 ## 三种序号
 
@@ -145,7 +145,7 @@ sequenceDiagram
 | `messages.sendSticker {chat_id, random_id, key, reply_to?}` | UserDO → ChatDO | 发送我的贴纸里的一张：只接受自己收藏里（未移除）的键，格式与尺寸取自收藏行；消息引用同一个对象，不复制。写入与发送媒体消息相同，但不清空草稿。见 [05 § 贴纸](./05-media.md#贴纸) |
 | `messages.get {chat_id, seqs}` | UserDO → ChatDO | 按 seq 取消息，用于渲染本地没有的回复引用与置顶消息；超出读取范围的 seq 直接略过 |
 | `messages.edit {chat_id, seq, text, entities?}` | UserDO → ChatDO | 只能编辑自己的文本消息，发送后 1 小时内；更新 `pts`，文字与提及都没变时不写入。提及随之替换，但不产生新的未读提及。私聊拉黑期间返回 `blocked`（编辑会推给对方，等同于发消息） |
-| `messages.recall {chat_id, seq}` | UserDO → ChatDO | 只能撤回自己的文本消息，发送后 2 分钟内；消息变为 `kind = recalled` 的墓碑，重复撤回不写入 |
+| `messages.recall {chat_id, seq}` | UserDO → ChatDO | 只能撤回自己的消息（文本、媒体或秘密聊天的密文消息），发送后 2 分钟内；消息变为 `kind = recalled` 的墓碑（关联的 R2 媒体立即删除），重复撤回不写入 |
 | `messages.react {chat_id, seq, emoji}` | UserDO → ChatDO | 回应文本或媒体消息：`emoji` 取自 `REACTIONS`，`null` 表示取消；每人一个，选别的即替换。只有当前成员可以回应，没有时限；没有变化时不写入。更新 `pts` 后以 `update_message` 扇出，成员的 `UserDO` 不写对话行，也不推送通知。私聊拉黑期间返回 `blocked` |
 | `messages.forward {from_chat_id, seq, to_chat_id, random_id}` | UserDO →（来源）ChatDO →（目标）ChatDO | 转发一条自己读得到的文本或媒体消息（前成员可以转发离开前的历史），成为自己在目标会话里的新消息，带 `fwd_from`（来源本身是转发来的就沿用它的）。媒体先在服务端复制到自己名下。一次转发到多个会话时每个会话各调用一次、各用各的 `random_id`，附带的文字由客户端在之后另发一条。目标是自己拉黑了的私聊时在复制之前就返回 `blocked` |
 | `messages.pin {chat_id, random_id, seq}` | UserDO → ChatDO | 置顶文本或媒体消息：群组只有群主可以，私聊双方都可以。改写被置顶的消息，再追加一条 `message_pin` 服务消息（计入未读、不推送），两者合并成一次扇出。已经置顶着时返回 `null`、不写入；超过 `MAX_PINNED_MESSAGES` 返回 `pin_limit`；私聊拉黑期间返回 `blocked`。带 `random_id`，与发送消息共用去重窗口 |
@@ -158,13 +158,13 @@ sequenceDiagram
 | `chats.checkInvite {code}` | UserDO → ChatDO | 打开邀请链接：返回群名、当前人数与自己是否已经是成员，只读不写库。令牌不对、或群组已经没有成员（所有人都退出后没有群主，不能凭链接复活）返回 `not_found`；被群主移除、还没被拉回来的人返回 `forbidden` |
 | `chats.join {code, random_id}` | UserDO → ChatDO | 凭邀请链接加入：校验同 `checkInvite`，群已满返回 `chat_full`，已是成员返回 `bad_request`；不受任何人拉黑的影响。产生一条 `member_join` 服务消息（不推送），前成员加入后恢复为成员。写入 3 行（成员 1 行 + 服务消息 2 行），带 `random_id`，与发送消息共用去重窗口 |
 | `chats.get {chat_id}` | UserDO → ChatDO | 群资料与当前成员，只对当前成员开放；客户端打开群组、成员变化时刷新 |
-| `settings.set {last_seen?}` | UserDO | 只写有变化的项；经 `user_pts` 同步到所有设备 |
+| `settings.set {last_seen?, notification_preview?}` | UserDO | 只写有变化的项；经 `user_pts` 同步到所有设备 |
 | `contacts.set {user_id, alias}` | UserDO（→ D1 校验对方存在） | 加为联系人或修改备注名（空串等于不设）；没有变化时不写。不能加自己 |
 | `contacts.remove {user_id}` | UserDO | 取消联系人，备注名一并清除；与拉黑互不影响 |
 | `stickers.add {from: 'upload', key, w, h, size, thumbhash, random_id?}` / `{from: 'message', chat_id, seq}` | UserDO（→ ChatDO） | 添加到我的贴纸：上传的待发对象复制到 `s/`；或引用一条读得到的贴纸消息里的贴纸。已有 200 张返回 `sticker_limit`；已经在收藏里的不写；`random_id` 已经添加过的（换 Leader 时重新上传后重放）不写，并删掉这次的待发对象；1 行写入，经 `user_pts` 推给所有设备 |
 | `stickers.remove {key}` | UserDO | 从我的贴纸移除：留墓碑（1 行写入），不删对象；没有时不写 |
 | `users.block / users.unblock {user_id}` | UserDO → 私聊 ChatDO | 先让私聊的 `ChatDO` 记下或清除拉黑，再写自己的 `relations` 行。拉黑期间私聊双方发送、编辑都返回 `blocked`，不写任何行；输入中不转发；拉黑者的已读不推给对方。见 [ADR-0007](../adr/0007-block-rejects-explicitly.md) |
-| `dialogs.delete {chat_id}` | UserDO | 删除只读对话：写墓碑行、递增 `user_pts`。秘密聊天对双方生效：`ChatDO` 删掉内容，另一方的 `UserDO` 也删掉对话 |
+| `dialogs.delete {chat_id}` | UserDO（秘密聊天再到 ChatDO） | 删除只读对话或秘密聊天：写墓碑行、递增 `user_pts`。秘密聊天对双方生效：`ChatDO` 删掉内容与加密媒体，并释放私聊 `ChatDO` 的秘密聊天占位，另一方的 `UserDO` 也删掉对话 |
 | `presence.update {visible, viewing[]}` | UserDO（→ ChatDO、对方 UserDO） | 设备状态写入 WS 附件；向正在查看的会话登记为查看者，并观察私聊对象的在线状态。连上后先发一次，变化时再发，查看期间每 50 秒续订。返回私聊对象的在线状态，以及查看的群组里进行中的通话（`group_calls`，横条用） |
 | `presence.typing {chat_id, action}` | UserDO → ChatDO | `action` 为 `typing`（打字）或 `recording`（录语音消息）；只转发给正在查看该会话的其他成员 |
 | `calls.start {chat_id, call_id}` | UserDO → ChatDO → 对方 UserDO | 发起一对一通话，`call_id` 由主叫方生成（重放返回同一个通话，结束后重放返回结束的通话）。自己已在别的通话里返回 `busy`；对方忙线时返回已结束（`busy`）的通话；对方正好在呼叫我时返回对方的来电。返回 `{call, ice_servers}`。见 [04 § 通话](./04-realtime-and-fanout.md#通话) |
@@ -181,7 +181,7 @@ sequenceDiagram
 | `group_calls.layer {chat_id, call_id, mid, user_id, rid}` | UserDO → ChatDO → SFU | 换一路摄像头的 simulcast 层，不写库 |
 | `group_calls.mute {chat_id, call_id, muted}` | UserDO → ChatDO | 麦克风静音与否，只是告诉其他参与者 |
 | `users.resolve {email}` | UserDO → D1 | 按邮箱查找用户以添加联系人：忽略大小写的精确匹配，返回 `{id, name, image}` |
-| `users.get {ids}` | UserDO → D1（读副本） | 资料批量获取；不返回邮箱，防止被批量枚举 |
+| `users.get {ids}` | UserDO → D1 | 资料批量获取；不返回邮箱，防止被批量枚举 |
 | `secrets.keys / secrets.publish` | UserDO | 秘密聊天：本设备在服务端还有几个一次性 KeyPackage（并告知本设备的 ID）；补齐或整个换掉（本地数据丢了）。第一次上传或换掉时通知所有秘密聊天，成员设备随之把它拉进来。见 [06 § 端到端加密](./06-auth-and-security.md#端到端加密) |
 | `secrets.prepare {user_id} / secrets.create {chat_id, random_id, welcome, adds}` | UserDO →（对方 UserDO）→ ChatDO | 开始秘密聊天：只能与联系人，同时最多一个；先领双方设备的 KeyPackage，在客户端建组，再把 Welcome 交给服务端（纪元 1，写一条 `secret_create` 服务消息）。对方没有设备上传过 KeyPackage 返回 `no_keys` |
 | `secrets.state / secrets.claim / secrets.commit / secrets.commits / secrets.reset` | UserDO →（UserDO）→ ChatDO | 组里的设备与双方现有设备的差异、领取要加入的设备的 KeyPackage、提交（只接受当前纪元 + 1，否则 `stale_epoch`）、按纪元取提交（Welcome 只给被加入的设备）、请成员把丢了状态的本设备重新加入。有了新提交或待处理的设备时以瞬时事件 `secret` 通知成员 |

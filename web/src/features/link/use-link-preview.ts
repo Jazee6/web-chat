@@ -46,7 +46,10 @@ export function useLinkPreview(text: string, enabled: boolean) {
     if (!settled || settled === dismissed) return
     const ac = new AbortController()
     resolve(new URL(settled), ac.signal).then(
-      (r) => setResolved({ ...r, ...(r.photo ? { thumb: URL.createObjectURL(r.photo.blob) } : {}) }),
+      (r) => {
+        if (ac.signal.aborted) return
+        setResolved({ ...r, ...(r.photo ? { thumb: URL.createObjectURL(r.photo.blob) } : {}) })
+      },
       () => {},
     )
     return () => ac.abort()

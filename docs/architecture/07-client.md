@@ -33,7 +33,7 @@ flowchart TB
 - **UI 只读本地库**：所有读取都是对本地 SQLite 的查询；网络只负责把数据写进本地库。
 - **响应式查询**：同步 Worker 每次提交事务后，广播受影响的"主题"（`dialogs`、`users`（资料与关系）、`outbox`、`chat:{id}`；任一 `chat:{id}` 变化时另加 `messages`，供全局搜索使用）。UI 端的 `useLiveQuery(sql, params, topics)` 基于 `useSyncExternalStore`，只在相关主题变化时重新查询。这是一层约 100 行的自有封装，不引入状态管理库。
 - **登录状态本地优先**：`localStorage` 缓存当前用户，启动时立即打开对应的本地库并渲染，同时在后台请求 `get-session`。明确未登录或换了账号时删除本地库并重新启动；网络错误时继续离线使用。浏览器不暴露 WebSocket 升级请求的 401（只看到 1006），因此同步 Worker 在握手连续失败后才检查 `get-session`。
-- **退出登录会删除本地库**，顺序固定：先删除发件箱里已上传、还没发出去的媒体（之后会话失效就删不了了），同时退掉本机的推送订阅并告知服务端（免得这个浏览器之后还收到本账号的通知；没退掉的，服务端发现 session 已失效时也不再推送），再在服务端结束会话并取得 IdP 登出地址，然后让同步 Worker 断开连接、清空 OPFS，最后跳转（跳转会终止 Worker）。无论是退出登录、换了账号还是本设备被移除，清空本地库时都一并清掉本机的角标、通知、浏览器里的推送订阅（换账号后不会把旧 endpoint 报给新账号；旧 endpoint 此后返回 410，由服务端清除）、媒体缓存与没发出的分享内容。发件箱非空时先二次确认。
+- **退出登录会删除本地库**，顺序固定：先删除发件箱里已上传、还没发出去的媒体（之后会话失效就删不了了），同时退掉本机的推送订阅并告知服务端（免得这个浏览器之后还收到本账号的通知；没退掉的，服务端发现 session 已失效时也不再推送），再在服务端结束会话并取得 IdP 登出地址，然后让同步 Worker 断开连接、清空 OPFS，最后跳转（跳转会终止 Worker，所以要等它删完；最多等 10 秒，期间显示「Signing out…」提示。超时或出错时照常跳转，在 `localStorage` 留下标记，下次启动时在显示任何页面、启动 Worker 之前由标签页直接删掉 OPFS 里的本地库、待发文件与密钥包装库）。无论是退出登录、换了账号还是本设备被移除，清空本地库时都一并清掉本机的角标、通知、浏览器里的推送订阅（换账号后不会把旧 endpoint 报给新账号；旧 endpoint 此后返回 410，由服务端清除）、媒体缓存与没发出的分享内容。发件箱非空时先二次确认。
 - **乐观更新**：发送先写本地库（outbox + 乐观消息），服务端确认后用真实的 `seq` / `pts` 替换乐观数据，失败则标记为"发送失败"，可以重试或删除。编辑、撤回与回应必须在线，直接请求服务端，结果经 `upd` 推回本设备。
 - **发件箱逐条发送**：同一会话严格按入队顺序发送，一次发送的多条消息（相册 → 文件 → 文字）在同一事务入队。媒体消息先上传再发送，待上传的文件暂存在 OPFS 的 `outbox/` 目录，刷新或换 Leader 后接着传；上传进度作为瞬时消息广播给标签页。见 [05 § 上传](./05-media.md#上传)。
 - **本地搜索**：用 FTS5 `trigram` 搜索本地已有的消息，零服务端成本，**服务端不做全文搜索**。可搜索的是文本正文与文件消息的文件名，秘密聊天的消息不进索引；只搜各会话 `min_seq` 之后连续的部分（更早的行只是回复引用），所以任何结果都能直接在本地定位。输入按空白拆成关键词，全部命中才算匹配；≥3 个码点的走 FTS（每个词作为短语，转义双引号），更短的退化为 `LIKE`（转义通配符）。SQL 在 `features/search/sql.ts`，单测直接跑 sqlite-wasm 内存库。
@@ -43,8 +43,8 @@ flowchart TB
 
 ## Service Worker 与安装
 
-- **构建**：入口是 `src/sw/index.ts`，构建产物固定为 `/sw.js`（地址不能带哈希），以模块方式注册。`vite.config.ts` 的 `swBuild` 插件在产物开头定义本次构建的外壳文件清单（`assets/` 下的全部文件）和版本号（取清单与 `index.html` 的哈希）。开发时 `/sw.js` 映射到源文件，不预缓存资源。
-- **外壳缓存**：安装时把外壳（从 `/?shell` 取，未登录时 `/` 是介绍页）存在 `/` 名下，连同全部 `assets/` 预缓存到 `shell-{版本}`，激活时删除旧版本。导航走网络优先（开启导航预加载），3 秒内没有响应或离线时回退到缓存的外壳；`assets/` 缓存优先。`/api/*`（含 OAuth 回调）、`/ws` 与介绍页 `/zh`、`/en` 不经过缓存（介绍页不是 SPA 的路由，用外壳兜底会显示成 404）；其中的导航仍要由 SW 用预加载的响应应答，否则浏览器丢弃预加载再请求一次，OAuth 回调的 state 被消费两次而报 `state_mismatch`。不用 `/index.html` 作缓存键，因为静态资源会把它 307 重定向到 `/`，重定向过的响应不能用于导航。
+- **构建**：入口是 `src/sw/index.ts`，构建产物固定为 `/sw.js`（地址不能带哈希），以模块方式注册。`vite.config.ts` 的 `swBuild` 插件在产物开头定义本次构建的外壳文件清单（`assets/` 下的全部文件，懒加载的页面与弹窗也在内，只跳过 `aac-encoder`、`rnnoise` 降噪 wasm 与 worklet 这类重型可选资源，以及 sqlite 自带、本应用不用的 `sqlite3-worker1` 与 `sqlite3-opfs-async-proxy`）和版本号（取全部产物文件名与 `index.html` 的哈希）。没有预缓存的资源首次请求后由 SW 运行时缓存。开发时 `/sw.js` 映射到源文件，不预缓存资源。
+- **外壳缓存**：安装时把外壳（从 `/?shell` 取，未登录时 `/` 是介绍页）存在 `/` 名下，连同清单里的资源预缓存到 `shell-{版本}`，激活时删除旧版本。导航走网络优先（开启导航预加载，并在不支持的浏览器如 Firefox 下安全跳过），3 秒内没有响应或离线时回退到缓存的外壳；`assets/` 缓存优先，未预缓存的带哈希静态资源首次拉取成功后写入当前 `shell-{版本}` 缓存。`/api/*`（含 OAuth 回调）、`/ws` 与介绍页 `/zh`、`/en` 不经过缓存（介绍页不是 SPA 的路由，用外壳兜底会显示成 404）；其中的导航仍要由 SW 用预加载的响应应答，否则浏览器丢弃预加载再请求一次，OAuth 回调的 state 被消费两次而报 `state_mismatch`。不用 `/index.html` 作缓存键，因为静态资源会把它 307 重定向到 `/`，重定向过的响应不能用于导航。
 - **更新**：新 SW 安装后立即接管（`skipWaiting` + `clients.claim`），不提示。导航网络优先，所以每次打开几乎都是最新版；协议不兼容旧客户端（见下文 § 新版本），不适合缓存优先。
 - **媒体缓存**：媒体域名上的图片缓存优先，见 [05 § 客户端缓存](./05-media.md#客户端缓存)。
 - **推送通知**：SW 收到推送后按载荷显示通知，`tag` 为 `chat_id`，新消息 `renotify`，撤回与编辑 `silent` 替换。点击通知时，有打开的窗口就聚焦并 `postMessage` 让页面内路由打开会话，没有就 `openWindow('/c/{chatId}')`。打开会话且页面可见时，关掉本机这个会话的通知。
@@ -66,17 +66,19 @@ flowchart TB
 | 路由 | 视图 |
 | --- | --- |
 | `/` | 对话列表（左栏）+ 空状态；未登录时由 Worker 发介绍页（见下文） |
-| `/c/:chatId` | 会话（移动端全屏；桌面端两栏，还可以打开第三栏的资料面板） |
-| `/c/:chatId/info` | 会话资料、成员、共享媒体 |
-| `/u/:userId` | 资料页：名字、备注名、在线状态；发消息（仅联系人）、加为联系人 / 改备注名 / 删除联系人、拉黑 / 解除拉黑。打开时像打开私聊一样登记查看，据此拿到在线状态 |
+| `/c/:chatId` | 会话（移动端全屏；桌面端两栏：左栏对话列表 + 主区会话） |
+| `/c/:chatId/info` | 群组资料与成员 |
+| `/u/:userId` | 资料页：名字、备注名、在线状态；发消息（仅联系人）、开始秘密聊天、加为联系人 / 改备注名 / 删除联系人、拉黑 / 解除拉黑。打开时像打开私聊一样登记查看，据此拿到在线状态 |
 | `/pip/:chatId` | 画中画小窗里 iframe 加载的页面，见下文 |
-| `/settings/*` | 资料、隐私、设备、通知、存储 |
+| `/share` | Web Share Target 落地页：复用对话列表选会话，选中后将系统分享的文字与文件预填进输入框 |
 | `/join/:code` | 邀请落地页 |
 | `/login` | 介绍页的登录按钮指向这里：已登录回到 `/`，未登录直接跳转到 IdP（better-auth `signIn.social`）；带 `?error=` 时展示登录错误 |
 
+设置采用模态对话框（`SettingsDialog`，含 Privacy / Notifications / Audio & Video / Devices / Storage），不占独立路由。
+
 路由使用 TanStack Router（代码定义路由树，不引入文件路由插件），它提供类型安全的参数和 search params。路由树在 `app/router.ts`，各路由的组件在 `app/routes.tsx`（从地址里取出参数交给页面）；不在首屏的页面（登录、会话资料、资料页、邀请、分享、画中画）用 `lazy` 按需加载，首屏只有对话列表与会话页。同样按需加载的还有不在首屏的弹窗与面板：设置、新建群组、转发、会话内搜索、我的贴纸、联系人与最近通话面板、群组通话界面。弹窗第一次打开时才挂载（`useOpened`），之后保留，关闭动画照常。
 
-- **布局**：对话列表放在 shadcn `Sidebar` 中。结构按官方组织：`SidebarHeader` 放搜索框与「更多」菜单（身份、联系人、设置、退出登录），`SidebarContent` 放对话列表（`SidebarGroup` > `SidebarMenu`），右下角悬浮新建按钮（新建私聊 / 群组，列表向下滚动时收起）。桌面端宽 18rem，可完全收起（`collapsible="offcanvas"`，Cmd/Ctrl+B，各页左上角有 `SidebarTrigger`）；移动端 Sidebar 变为全宽抽屉（头部左侧有收起按钮），首页 `/` 在主区直接渲染同一个对话列表；会话页左上角是返回箭头（后退一步，不新增历史，直接打开的会话换成首页），资料页、群资料页只有返回按钮，没有 `SidebarTrigger`。没连上服务器时（连接中或等待网络），页面顶部显示一条不定进度条。所有原生滚动条为透明轨道（全局 `scrollbar-thumb-border scrollbar-track-transparent`）。
+- **布局**：对话列表放在 shadcn `Sidebar` 中。结构按官方组织：`SidebarHeader` 放搜索框与「更多」菜单（身份、联系人、最近通话、设置、退出登录），`SidebarContent` 放对话列表（`SidebarGroup` > `SidebarMenu`），右下角悬浮新建按钮（新建私聊 / 群组，列表向下滚动时收起）。桌面端宽 18rem，可完全收起（`collapsible="offcanvas"`，Cmd/Ctrl+B，各页左上角有 `SidebarTrigger`）；移动端 Sidebar 变为全宽抽屉（头部左侧有收起按钮），首页 `/` 在主区直接渲染同一个对话列表；会话页左上角是返回箭头（后退一步，不新增历史，直接打开的会话换成首页），资料页、群资料页在移动端只有返回按钮，桌面端保留 `SidebarTrigger`。没连上服务器时（连接中或等待网络），页面顶部显示一条不定进度条。所有原生滚动条为透明轨道（全局 `scrollbar-thumb-border scrollbar-track-transparent`）。
 - **联系人**：「更多」菜单的 Contacts 与新建按钮的 New chat 都把侧栏换成联系人列表（带返回按钮与筛选框，右侧页面不动）。列表头部可以按邮箱添加联系人（可同时设备注名），加好后直接打开私聊。点一个人打开私聊并回到对话列表；悬停时的按钮打开资料页。新建私聊与拉人进群只能从联系人中选，这只是界面入口，服务端不校验。黑名单在 设置 → Privacy。
 - **对话列表**：置顶对话在最上面（后置顶的在前），其余按最后一条消息的时间；全局搜索的结果不受置顶影响。对话项右键（触屏长按）菜单：置顶 / 取消置顶、静音（1 小时、8 小时、1 天、7 天、永久）/ 取消静音，只读对话还有删除对话。会话标题栏的「更多」菜单也能静音。静音的对话名字旁有图标，未读数显示为灰色，不计入角标、favicon 与画中画里的其他未读总数；静音是否生效由查询时的当前时间决定（`unixepoch('subsec')`），同步 Worker 在最近一次到期时通知 `dialogs` 主题让查询重新执行（永久静音不设定时器）。
 - **草稿**：输入框打开会话时从本地库 `drafts` 恢复一次（连同回复目标，被回复的消息本地没有时只恢复文字），之后其他设备同步来的草稿不覆盖输入框。离开会话（输入框卸载）与页面转入后台时交给同步 Worker：先写本地库并标记未确认，有变化才 `dialogs.update`；服务端确认的值与本地一致才去掉标记，离线时重连后再同步。草稿恢复完成前不保存，免得很快离开时用空草稿覆盖。发出消息时本地草稿随之删除，服务端在发送时也清空，不另行同步。编辑消息时保存的是编辑前暂存的文字。对话列表在没打开的对话上显示 `Draft: …`。
@@ -116,17 +118,16 @@ flowchart TB
 | 离线横幅、权限不足 | Alert |
 | 撤回消息 / 退出群组 | AlertDialog |
 | 新建群组、转发选择器 | Dialog（移动端 Drawer） |
-| 资料编辑（简介）、建群表单 | Field + TanStack Form + Valibot，提交时校验 |
+| 建群 / 添加联系人表单 | Field + TanStack Form + Valibot，提交时校验 |
 | 成员列表（管理视图） | Data Table（`components/data-table.tsx`）+ TanStack Table |
 | 设备列表、黑名单 | Item |
 | 消息区滚动 | 自行实现的 MessageScroller（`features/chat/message-scroller.tsx`） |
 | 对话列表滚动 | ScrollArea |
 | 图片 / 视频占位 | AspectRatio + ThumbHash |
-| 头像悬停资料卡 | HoverCard；图标按钮说明使用 Tooltip |
+| 图标按钮说明、回应人列表 | Tooltip |
 | 会话内搜索 | Command（`CommandDialog`，移动端 Drawer） |
 | 输入框 + 附件 / 发送按钮 | InputGroup |
 | 待发送附件、文件消息 | Attachment（附件栏用 AttachmentGroup 横向滚动，竖向滚轮转为横向；图片只显示图片本身（不用 Attachment），视频显示封面与时长、转码中显示 Progress，点开复用相册的全屏查看器，悬停时右上角出现删除） |
-| 消息长文本排版 | Typeset |
 
 ## 画中画
 
@@ -164,7 +165,6 @@ flowchart TB
 | Push API + Notifications | 离线消息通知；点击通知跳转到对应会话 |
 | Badging API | 应用图标未读数 |
 | Web Share Target | 从系统分享面板把文件或链接分享到会话 |
-| File System Access / `showSaveFilePicker` | 保存大文件 |
 | WebCodecs / OffscreenCanvas | 媒体转码与缩略图 |
 | Web Locks、BroadcastChannel | 多标签页协调 |
 | Document Picture-in-Picture | 会话画中画（仅 Chromium 桌面版，不支持时隐藏入口） |
@@ -187,19 +187,22 @@ flowchart TB
 ```
 web/src/
   app/            router（路由表）、routes（路由组件，首屏以外的页面懒加载）、布局
-  features/       auth/ calls/ chat/ composer/ contacts/ dialogs/ groups/ link/ media/ notifications/ pip/ search/ secret/ settings/ share/ stickers/ voice/
+  features/       auth/ av/ calls/ chat/ composer/ contacts/ dialogs/ groups/ link/ media/ notifications/ pip/ search/ secret/ settings/ share/ stickers/ voice/
+  landing/        未登录时 `/` 与 `/zh` 的静态预渲染介绍页
   sync/           bridge（标签页 ↔ Worker 消息）、client（Leader 选举、调用）、live-query
-                  worker（入口）、engine（同步状态机）、connection（WS）、store（本地库与迁移）、logic（纯函数）
+                  worker（入口）、engine（同步状态机）、connection（WS）、store（本地库与迁移）、logic（纯函数）、secret（MLS 与加密）
   hooks/          通用 hook（use-opened：懒加载的对话框第一次打开后保持挂载）
   lib/            build（构建版本）、reload（新版本重载）、格式化等工具
   sw/             Service Worker 入口（单独的 tsconfig.sw.json，使用 WebWorker 类型）
   components/ui/  shadcn 组件（只通过 CLI 添加）
 shared/           协议类型 + Valibot schema、文本工具（bun workspace，前后端共用）
 server/src/
-  index.ts        Hono 入口（含 /ws 的协议版本检查）
-  user-do.ts      UserDO
-  chat-do.ts      ChatDO
+  index.ts        Hono 入口（含安全响应头与 /ws 的协议版本检查）
+  user-do.ts      UserDO（辅以 user-helpers.ts）
+  chat-do.ts      ChatDO（辅以 chat-helpers.ts）
   sql.ts          SQL 工具与 DO 表结构迁移
+  rate-limit.ts   内存令牌桶（UserDO / ChatDO / Worker isolate）
+  http-auth.ts    HTTP 同源 + 会话鉴权中间件
   auth/           better-auth 配置
   push/           Web Push（webpush 加密与 VAPID、notify 通知内容、deliver 投递）
   media.ts link-preview.ts calls.ts sfu.ts

@@ -52,7 +52,7 @@ function MessageScroller({
   ...props
 }: ComponentProps<'div'> & { follow?: boolean; anchor?: string | null; peek?: number }) {
   const [controller] = useState(() => new ScrollController(follow, anchor, peek))
-  useLayoutEffect(() => controller.commit(follow))
+  useLayoutEffect(() => controller.commit(follow, peek))
   return (
     <ScrollerContext value={controller}>
       <div

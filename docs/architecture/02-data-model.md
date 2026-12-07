@@ -33,13 +33,13 @@
 
 | 表 | 用途 | 本应用关心的字段 |
 | --- | --- | --- |
-| `user` | 用户资料，以 IdP 为准，每次登录时覆盖 | `id`（也是 `UserDO` 的名字）、`name`、`email`、`image`（IdP 头像 URL），以及扩展字段 `username`（取自 IdP claim，唯一，`input: false`）和 `bio`（本地可编辑，`input: true`） |
+| `user` | 用户资料，以 IdP 为准，每次登录时覆盖 | `id`（也是 `UserDO` 的名字）、`name`、`email`、`image`（IdP 头像 URL）；`username`、`bio` 为后续计划扩展 |
 | `session` | 登录会话，对应本应用的**设备** | `id`（即 `device_id`）、`userId`、`expiresAt`、`userAgent` |
 | `account` | 与 IdP 账号的关联 | `providerId`、`accountId`（IdP 的 `sub`） |
 | `verification` | OAuth `state` / PKCE 等临时数据 | — |
 
 - 用户资料需要被任何人按 ID 或用户名查到，因此以 D1 为准；`UserDO` 可以缓存自己的资料。
-- `users.get` 等读取路径使用 D1 Sessions API 走读副本，写后读由 bookmark 保证一致。
+- `users.get`、`users.resolve` 等读取路径直接查询 D1（未来负载增长时可切换至 D1 Sessions API 读副本）。
 - **不放进 D1 的数据**：消息、对话列表、推送订阅、邀请码（邀请码自带 chat_id，令牌由 `ChatDO` 保存并校验，见下文）。
 
 ## UserDO
@@ -57,7 +57,7 @@ CREATE TABLE devices (                         -- 本应用附加的设备状态
 
 CREATE TABLE dialogs (
   chat_id        TEXT PRIMARY KEY,
-  kind           TEXT NOT NULL,                -- private | group
+  kind           TEXT NOT NULL,                -- private | group | secret
   title          TEXT,                         -- 群名（随扇出的会话资料更新）；私聊为 NULL
   status         TEXT NOT NULL,                -- member | left（只读对话）| deleted（删除对话的墓碑，供其他设备同步删除）
   pts            INTEGER NOT NULL,             -- 本行最后变化时的 user_pts
@@ -112,7 +112,16 @@ CREATE TABLE stickers (                        -- 我的贴纸：最多 MAX_STIC
   thumbhash TEXT NOT NULL,
   added_at  INTEGER NOT NULL,                  -- 越大越靠前；再次添加时更新
   removed   INTEGER NOT NULL,                  -- 1 为墓碑（对象不删除，见 ADR-0012）
-  pts       INTEGER NOT NULL
+  pts       INTEGER NOT NULL,
+  random_id INTEGER                            -- 上传去重用（重放 stickers.add 不会加出两张）
+) STRICT, WITHOUT ROWID;
+
+CREATE TABLE key_packages (                    -- 秘密聊天：本账号各设备上传的 MLS KeyPackage（4 个一次性 + 1 个备用）
+  ref         TEXT PRIMARY KEY,
+  device_id   TEXT NOT NULL,
+  data        TEXT NOT NULL,                   -- base64 编码的 KeyPackage
+  last_resort INTEGER NOT NULL,                -- 0 一次性 / 1 最后备用
+  created_at  INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 ```
 
@@ -130,15 +139,14 @@ CREATE TABLE stickers (                        -- 我的贴纸：最多 MAX_STIC
 
 ```sql
 CREATE TABLE info (                            -- 会话元数据，低频更新
-  key   TEXT PRIMARY KEY,                      -- chat_id, kind, title, invite（邀请链接的令牌）, block:{user_id}, call（进行中的一对一通话）, group_call（进行中的群组通话），
+  key   TEXT PRIMARY KEY,                      -- chat_id, kind, title, invite（邀请链接的令牌）, block:{user_id}, secret_chat（私聊 DO 记录双方当前活跃秘密聊天 ID）, call（进行中的一对一通话）, group_call（进行中的群组通话），
                                                -- 秘密聊天的 secret（当前纪元、组里的设备、要重新加入的设备）、devices:{user_id}（双方现有的设备）、deleted…
   value TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE members (                         -- 当前成员与前成员
   user_id       TEXT PRIMARY KEY,
-  role          TEXT NOT NULL,                 -- owner | member（admin 以后再加）
-  rights        TEXT,                          -- JSON，管理员权限位（以后）
+  role          TEXT NOT NULL,                 -- owner | member（admin 与细粒度权限位留待后续扩展）
   joined_at     INTEGER NOT NULL,
   left_seq      INTEGER,                       -- 非 NULL 即前成员：可读到这条（自己离开的服务消息）为止
   last_read_seq INTEGER NOT NULL DEFAULT 0     -- 已读回执来源；只在私聊中维护
@@ -175,12 +183,17 @@ CREATE TABLE commits (                         -- 秘密聊天的 MLS 提交：�
 ) STRICT;
 
 CREATE TABLE fanout_outbox (                   -- 扇出重试队列：仅在扇出 RPC 失败时写入
-  id        INTEGER PRIMARY KEY,
-  user_id   TEXT NOT NULL,
-  events    TEXT NOT NULL,                     -- JSON 批
-  attempts  INTEGER NOT NULL,
-  next_at   INTEGER NOT NULL
+  id         INTEGER PRIMARY KEY,
+  user_id    TEXT NOT NULL,
+  events     TEXT NOT NULL,                    -- JSON 批
+  created_at INTEGER NOT NULL                  -- 入队时间；超过 7 天丢弃并记日志
 ) STRICT;
+
+CREATE TABLE fanout_retry (                    -- 按目标用户记录重试退避状态（每人 1 行）
+  user_id  TEXT PRIMARY KEY,
+  attempts INTEGER NOT NULL,
+  next_at  INTEGER NOT NULL
+) STRICT, WITHOUT ROWID;
 ```
 
 - **新消息 = 2 行写入**：`messages` 本身 1 行，加 `messages_by_pts` 索引 1 行。
@@ -257,6 +270,6 @@ CREATE TABLE secret_epochs (chat_id TEXT, epoch INTEGER, key BLOB, leaves TEXT, 
 | --- | --- |
 | 撤回消息 | `kind = recalled`，清空内容，更新 `pts`；媒体对象由 `ChatDO` 立即删除（失败的只记日志） |
 | 退出 / 被移除 | `ChatDO.members.left_seq` 记下离开的服务消息；`UserDO.dialogs.status = left`（只读对话）。群主退出时群主身份转给最早入群的成员 |
-| 删除对话 | 只适用于只读对话：`UserDO.dialogs.status = deleted`（墓碑行保留，供其他设备同步删除），客户端删除本地消息 |
-| 解散会话 / 删除账号 | 启动 `PurgeWorkflow`：逐个成员移除对话、删除 R2 对象、最后调用 `ctx.storage.deleteAll()`。每一步都是可重试的 Workflow step |
-| 自毁消息（第三阶段） | `ChatDO` 设置 Alarm 到期删除 |
+| 删除对话 | 适用于只读对话与秘密聊天：`UserDO.dialogs.status = deleted`（墓碑行保留，供其他设备同步删除），客户端删除本地消息；秘密聊天会同时清除服务端密文、提交与加密媒体并同步删除对方对话 |
+| 解散会话 / 删除账号（计划中） | 计划通过 `PurgeWorkflow` 实现：逐个成员移除对话、删除 R2 对象、最后调用 `ctx.storage.deleteAll()` |
+| 自毁消息（计划中） | 计划通过 `ChatDO` Alarm 到期删除 |

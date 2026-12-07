@@ -1,6 +1,8 @@
 // Web Push 发送：RFC 8291 aes128gcm 载荷加密 + RFC 8292 VAPID 鉴权，全部用 WebCrypto 实现。
 // 见 docs/architecture/04-realtime-and-fanout.md § Web Push
-import type { PushSubscriptionKeys } from 'shared/protocol'
+import { toBase64Url, type PushSubscriptionKeys } from 'shared/protocol'
+
+export { toBase64Url }
 
 /** 加密记录的大小上限（RFC 8188 的 rs）；载荷只有一条记录，远小于它 */
 const RECORD_SIZE = 4096
@@ -18,10 +20,6 @@ export type PushOptions = {
 
 /** 测试用：固定发送方的临时密钥与盐，以便与 RFC 8291 的示例比对 */
 export type EncryptFixture = { senderPrivate: string; senderPublic: string; salt: string }
-
-export function toBase64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
 
 export function fromBase64Url(s: string): Uint8Array<ArrayBuffer> {
   const bin = atob(s.replace(/-/g, '+').replace(/_/g, '/'))
@@ -150,7 +148,12 @@ export async function sendWebPush(
     Urgency: options.urgency,
   }
   if (options.topic) headers.Topic = options.topic
-  return fetch(subscription.endpoint, { method: 'POST', headers, body: await encrypt(utf8(payload), subscription) })
+  return fetch(subscription.endpoint, {
+    method: 'POST',
+    headers,
+    body: await encrypt(utf8(payload), subscription),
+    signal: AbortSignal.timeout(10_000),
+  })
 }
 
 /** Topic 只能用 base64url 字符且最多 32 个：取会话 ID 的哈希 */

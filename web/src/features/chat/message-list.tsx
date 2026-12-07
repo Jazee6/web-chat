@@ -237,7 +237,7 @@ export function MessageList({
   const readRows = useLiveQuery<ReadState>(
     'SELECT top_seq, last_read_seq, peer_read_seq FROM dialogs WHERE chat_id = ?',
     [chatId],
-    [topics.dialogs],
+    [topics.dialog(chatId)],
   )
   const read = readRows?.[0]
   const unread = read ? Math.max(0, read.top_seq - read.last_read_seq) : 0
@@ -259,7 +259,7 @@ export function MessageList({
     `SELECT min(j.value) AS first, count(*) AS n FROM dialogs d, json_each(d.unread_mentions) j
      WHERE d.chat_id = ? AND j.value > d.last_read_seq`,
     [chatId],
-    [topics.dialogs],
+    [topics.dialog(chatId)],
   )?.[0]
 
   // 定位：等当前窗口的查询结果里出现目标（latest 表示回到底部，unread 表示首条未读），再重建滚动容器，
@@ -1042,21 +1042,23 @@ function ChatMessage({
             <ForwardDialog chatId={chatId} seq={seq!} open onOpenChange={setForwarding} />
           </Suspense>
         )}
-        <AlertDialog open={confirmRecall} onOpenChange={setConfirmRecall}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Recall this message?</AlertDialogTitle>
-              <AlertDialogDescription>It will be removed for everyone in this chat.</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={recalling}>Cancel</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" disabled={recalling} onClick={() => void recall()}>
-                {recalling && <Spinner data-icon="inline-start" />}
-                Recall
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        {confirmRecall && (
+          <AlertDialog open onOpenChange={setConfirmRecall}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Recall this message?</AlertDialogTitle>
+                <AlertDialogDescription>It will be removed for everyone in this chat.</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={recalling}>Cancel</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" disabled={recalling} onClick={() => void recall()}>
+                  {recalling && <Spinner data-icon="inline-start" />}
+                  Recall
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
         {row.error === 'blocked' && (
           <MessageFooter variant="attached">Not delivered. You can’t message this person.</MessageFooter>
         )}

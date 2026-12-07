@@ -8,8 +8,9 @@ import { toast } from '@/components/ui/toast'
 import { openCamera, type Camera } from '@/features/av/camera'
 import { openMicrophone, type Microphone } from '@/features/av/microphone'
 import { inPip } from '@/features/pip/pip'
+import { pause as pauseVoice } from '@/features/voice/player'
 import { blockReload } from '@/lib/reload'
-import { call as op, onGroupCall, OpFailure } from '@/sync/client'
+import { call as op, onGroupCall, onReady, OpFailure } from '@/sync/client'
 import { CallError, callErrorText, deflate, stopStream } from './common'
 import { repairSdp } from './sdp'
 
@@ -106,6 +107,11 @@ function setKnown(chatId: string, call: GroupCall | null, mine: boolean) {
   for (const listener of knownListeners) listener()
 }
 
+function subscribeKnown(listener: () => void) {
+  knownListeners.add(listener)
+  return () => knownListeners.delete(listener)
+}
+
 /** 群组里进行中的通话（横条用）：先问同步 Worker 记得的，之后跟着事件更新 */
 export function useGroupCallOf(chatId: string): GroupCall | null {
   useEffect(() => {
@@ -116,13 +122,7 @@ export function useGroupCallOf(chatId: string): GroupCall | null {
       })
       .catch(() => {})
   }, [chatId])
-  return useSyncExternalStore(
-    (listener) => {
-      knownListeners.add(listener)
-      return () => knownListeners.delete(listener)
-    },
-    () => known.get(chatId)?.call ?? null,
-  )
+  return useSyncExternalStore(subscribeKnown, () => known.get(chatId)?.call ?? null)
 }
 
 // ---------- 本标签页的连接 ----------
@@ -170,6 +170,18 @@ export function startGroupCalls(userId: string) {
   if (inPip || me) return
   me = userId
   onGroupCall(onGroupCallEvent)
+  // Leader 换新后清空缓存的群组通话横条并通知重查，免得残留已结束的通话横条
+  onReady(() => {
+    if (known.size === 0) return
+    const chatIds = [...known.keys()]
+    known.clear()
+    for (const listener of knownListeners) listener()
+    for (const chatId of chatIds) {
+      op('groupCallOf', { chatId })
+        .then(({ call, mine }) => setKnown(chatId, call, mine))
+        .catch(() => {})
+    }
+  })
   // 关掉标签页时尽量离开；没送出去的由服务端在设备断线期满后移出
   addEventListener('pagehide', () => {
     if (view.phase !== 'idle' && view.call) void op('leaveGroupCall', { chatId: view.call.chat_id, callId: view.call.call_id })
@@ -199,6 +211,7 @@ export function inGroupCall(chatId: string) {
  */
 export async function joinGroupCall(chatId: string): Promise<void> {
   if (view.phase !== 'idle') return
+  pauseVoice()
   // 记得的通话可能已经结束（结束的通知丢了）：总用新的 ID，有进行中的服务端照样加入它；是不是发起者以服务端为准
   const starting = (known.get(chatId)?.call ?? null) === null
   set({ ...IDLE, phase: 'joining', chatId })
@@ -280,14 +293,16 @@ export async function toggleGroupMic() {
   if (!mic) {
     // 第一次开麦：取麦克风并发布（服务端随之记为开麦）
     try {
-      mic = await getMic()
+      const opened = await getMic()
+      if (view.phase !== 'active' || view.call?.call_id !== call.call_id) return opened.close()
+      mic = opened
       set({ mic: true })
-      await enqueue(() => publish('mic', mic!.track))
+      await enqueue(() => publish('mic', opened.track))
     } catch (e) {
       mic?.close()
       mic = null
       set({ mic: false })
-      report(e, "Couldn't turn on the microphone")
+      if (view.phase === 'active') report(e, "Couldn't turn on the microphone")
     }
     return
   }
@@ -343,6 +358,11 @@ export async function toggleGroupScreen() {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
   } catch {
     return // 用户取消了选择
+  }
+  // 等授权期间已离开群组通话：立即停掉轨道
+  if (view.phase !== 'active') {
+    stopStream(stream)
+    return
   }
   const track = stream.getVideoTracks()[0]!
   track.contentHint = 'detail'
@@ -432,9 +452,19 @@ async function unpublish(slot: CallSlot) {
   if (!conn || !call || !t) return
   delete sending[slot]
   t.stop()
-  await conn.setLocalDescription(await conn.createOffer())
-  const sdp = await op('unpublishGroupCall', { chatId: call.chat_id, callId: call.call_id, sdp: await deflate(conn.localDescription!.sdp), slots: [slot] })
-  await conn.setRemoteDescription({ type: 'answer', sdp: repairSdp(sdp) })
+  try {
+    await conn.setLocalDescription(await conn.createOffer())
+    const sdp = await op('unpublishGroupCall', {
+      chatId: call.chat_id,
+      callId: call.call_id,
+      sdp: await deflate(conn.localDescription!.sdp),
+      slots: [slot],
+    })
+    await conn.setRemoteDescription({ type: 'answer', sdp: repairSdp(sdp) })
+  } catch (e) {
+    if (conn.signalingState === 'have-local-offer') await conn.setLocalDescription({ type: 'rollback' }).catch(() => {})
+    throw e
+  }
 }
 
 function scheduleReconcile() {

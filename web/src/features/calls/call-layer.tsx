@@ -44,7 +44,7 @@ export function CallLayer() {
   return (
     <>
       {view.remote && <StreamAudio stream={view.remote.audio} />}
-      {view.phase !== 'idle' && !view.minimized && <CallScreen view={view} />}
+      {view.phase !== 'idle' && <CallScreen view={view} />}
       {inGroupCall && (
         <Suspense>
           <GroupCallLayer />
@@ -72,7 +72,11 @@ function CallScreen({ view }: { view: CallView }) {
   ) : null
 
   return (
-    <div ref={screenMotion} data-call-screen="" className="fixed inset-0 z-50 flex flex-col bg-background">
+    <div
+      ref={view.minimized ? undefined : screenMotion}
+      data-call-screen={view.minimized ? undefined : ''}
+      className={cn('fixed inset-0 z-50 flex flex-col bg-background', view.minimized && 'hidden')}
+    >
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {main ? (
           <StreamVideo ref={mainVideo} stream={main} className="size-full object-contain" />

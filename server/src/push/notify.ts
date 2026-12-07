@@ -1,6 +1,6 @@
 // 推送通知的判定与文案：哪条消息推送、推给谁、显示什么。纯函数，由 UserDO 调用。
 // 见 docs/architecture/04-realtime-and-fanout.md § Web Push
-import { isMissedCall, summarizeMedia, type ChatKind, type Message } from 'shared/protocol'
+import { isMissedCall, messageUserIds, summarizeMedia, type ChatKind, type Message } from 'shared/protocol'
 import { describeAction, describeMedia, describeRecall } from 'shared/text'
 import type { FanoutEvent } from '../chat-do'
 
@@ -11,8 +11,15 @@ const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', '
 const BODY_LENGTH = 200
 
 export function isPushService(endpoint: string): boolean {
-  const { protocol, hostname } = new URL(endpoint)
-  return protocol === 'https:' && PUSH_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`))
+  let url: URL
+  try {
+    url = new URL(endpoint)
+  } catch {
+    return false
+  }
+  const { protocol, hostname, port, username, password } = url
+  if (protocol !== 'https:' || port !== '' || username !== '' || password !== '') return false
+  return PUSH_HOSTS.some((host) => hostname === host || hostname.endsWith(`.${host}`))
 }
 
 /** 新消息是否推送：普通消息与媒体消息（含秘密聊天的），未接来电，群组通话发起，开始秘密聊天，以及把自己拉进群、移出群的服务消息 */
@@ -71,6 +78,7 @@ export function pickPush(
   const changed = latest(
     fresh.flatMap((e) =>
       e.type === 'update_message' &&
+      e.message.kind !== 'cipher' &&
       e.message.seq === dialog.top_seq &&
       e.message.pts <= dialog.chat_pts &&
       unread(e.message) &&
@@ -84,25 +92,7 @@ export function pickPush(
 
 /** 渲染文案要用到名字的用户：发送者与服务消息涉及的成员 */
 export function mentionedUsers(m: Message): string[] {
-  if (m.kind !== 'service') return [m.sender_id]
-  const a = m.action
-  switch (a.type) {
-    case 'chat_create':
-    case 'members_add':
-    case 'secret_devices':
-      return [m.sender_id, ...a.user_ids]
-    case 'member_remove':
-      return [m.sender_id, a.user_id]
-    case 'member_leave':
-      return a.new_owner_id ? [m.sender_id, a.new_owner_id] : [m.sender_id]
-    case 'member_join':
-    case 'title_edit':
-    case 'message_pin':
-    case 'call':
-    case 'group_call':
-    case 'secret_create':
-      return [m.sender_id]
-  }
+  return m.kind === 'service' ? messageUserIds(m) : [m.sender_id]
 }
 
 /**

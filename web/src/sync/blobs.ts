@@ -18,8 +18,13 @@ export async function saveBlobs(randomId: number, files: Map<string, Blob>) {
   const dir = await messageDir(randomId, true)
   for (const [name, blob] of files) {
     const writable = await (await dir.getFileHandle(name, { create: true })).createWritable()
-    await writable.write(blob)
-    await writable.close()
+    try {
+      await writable.write(blob)
+      await writable.close()
+    } catch (e) {
+      await writable.abort().catch(() => {})
+      throw e
+    }
   }
 }
 

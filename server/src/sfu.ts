@@ -39,11 +39,17 @@ export class Sfu {
 
   private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
     if (!this.configured) throw new SfuError('sfu not configured')
-    const res = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${this.env.SFU_KEY_ID}${path}`, {
-      method,
-      headers: { Authorization: `Bearer ${this.env.SFU_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
+    let res: Response
+    try {
+      res = await fetch(`https://rtc.live.cloudflare.com/v1/apps/${this.env.SFU_KEY_ID}${path}`, {
+        method,
+        headers: { Authorization: `Bearer ${this.env.SFU_KEY_API_TOKEN}`, 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(10_000),
+      })
+    } catch (e) {
+      throw new SfuError(`${method} ${path.replace(/[0-9a-f]{32,}/g, ':id')}: ${String(e)}`)
+    }
     const json = (await res.json().catch(() => ({}))) as T & { errorCode?: string; errorDescription?: string }
     if (!res.ok || json.errorCode) {
       throw new SfuError(`${method} ${path.replace(/[0-9a-f]{32,}/g, ':id')}: ${res.status} ${json.errorCode ?? ''} ${json.errorDescription ?? ''}`, res.status)

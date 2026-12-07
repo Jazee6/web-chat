@@ -3,6 +3,7 @@
 import sqlite3InitModule, { type Database, type SAHPoolUtil, type Sqlite3Static } from '@sqlite.org/sqlite-wasm'
 import { PROTOCOL_PARAM, PROTOCOL_VERSION } from 'shared/protocol'
 import { deleteBlobs, sweepBlobs, wipeBlobs } from './blobs'
+import { POOL_DIRECTORY } from './local-data'
 import {
   CHANNEL,
   OpFailure,
@@ -10,6 +11,7 @@ import {
   type InitMessage,
   type Op,
   type OpError,
+  type Ops,
   type LeaderMessage,
   type TabMessage,
   type WorkerMessage,
@@ -17,14 +19,17 @@ import {
 import { BUILD } from '@/lib/build'
 import { Connection, OfflineError } from './connection'
 import { Engine } from './engine'
+import { wipeWrapKey } from './secret/wrap'
 import { Store, intact, migrate } from './store'
 
-const POOL_DIRECTORY = '/web-chat'
 /** 上一任 Leader 的 Worker 可能还没释放 OPFS 句柄，安装 VFS 时带退避重试 */
 const POOL_INSTALL_ATTEMPTS = 8
 
+type Runtime = { pool: SAHPoolUtil; db: Database; store: Store; conn: Connection; engine: Engine }
+type OpHandlers = { [O in Op]: (rt: Runtime, args: Ops[O]['args'], tab: string) => Ops[O]['result'] | Promise<Ops[O]['result']> }
+
 const channel = new BroadcastChannel(CHANNEL)
-let runtime: { pool: SAHPoolUtil; db: Database; conn: Connection; engine: Engine } | null = null
+let runtime: Runtime | null = null
 let wiped = false
 let restarting = false
 /** 启动失败：之后打开的标签页也要知道 */
@@ -73,8 +78,10 @@ addEventListener('unhandledrejection', checkIntact)
 function checkIntact() {
   if (!runtime || wiped || restarting || intact(runtime.db)) return
   restarting = true
-  const { conn, db } = runtime
+  const { conn, db, engine, store } = runtime
   runtime = null
+  engine.dispose()
+  store.dispose()
   conn.stop()
   try {
     db.close()
@@ -123,7 +130,7 @@ async function start(userId: string) {
     onOutdated: () => post({ k: 'outdated', newest: Infinity }),
   })
   const engine = new Engine(store, conn, userId, post)
-  runtime = { pool, db, conn, engine }
+  runtime = { pool, db, store, conn, engine }
 
   post({ k: 'ready', build: BUILD })
   conn.start()
@@ -150,143 +157,88 @@ async function handle({ tab, id, op, args }: CallMessage) {
   }
 }
 
-function run(op: Op, args: unknown, tab: string): unknown {
-  const { engine, conn } = runtime!
-  switch (op) {
-    case 'query':
-      return engine.query(args as never)
-    case 'view':
-      return engine.view(args as never, tab)
-    case 'presence':
-      return engine.presence(args as never, tab)
-    case 'typing':
-      return engine.typing(args as never)
-    case 'markPlayed':
-      return engine.markPlayed(args as never)
-    case 'read':
-      return engine.read(args as never)
-    case 'loadOlder':
-      return engine.loadOlder(args as never)
-    case 'send':
-      return engine.send(args as never)
-    case 'retry':
-      return engine.retry(args as never)
-    case 'discard':
-      return engine.discard(args as never)
-    case 'releaseMedia':
-      return engine.releaseMedia()
-    case 'editMessage':
-      return engine.editMessage(args as never)
-    case 'recallMessage':
-      return engine.recallMessage(args as never)
-    case 'react':
-      return engine.react(args as never)
-    case 'startSecretChat':
-      return engine.startSecretChat(args as never)
-    case 'safetyCode':
-      return engine.safetyCode(args as never)
-    case 'forward':
-      return engine.forward(args as never)
-    case 'pinMessage':
-      return engine.pinMessage(args as never)
-    case 'unpinMessage':
-      return engine.unpinMessage(args as never)
-    case 'resolveUser':
-      return engine.resolveUser(args as never)
-    case 'loadUser':
-      return engine.loadUser(args as never)
-    case 'createGroup':
-      return engine.createGroup(args as never)
-    case 'addMembers':
-      return engine.addMembers(args as never)
-    case 'removeMember':
-      return engine.removeMember(args as never)
-    case 'leaveChat':
-      return engine.leaveChat(args as never)
-    case 'editTitle':
-      return engine.editTitle(args as never)
-    case 'getInvite':
-      return engine.getInvite(args as never)
-    case 'resetInvite':
-      return engine.resetInvite(args as never)
-    case 'checkInvite':
-      return engine.checkInvite(args as never)
-    case 'joinChat':
-      return engine.joinChat(args as never)
-    case 'setSettings':
-      return engine.setSettings(args as never)
-    case 'deleteDialog':
-      return engine.deleteDialog(args as never)
-    case 'updateDialog':
-      return engine.updateDialog(args as never)
-    case 'saveDraft':
-      return engine.saveDraft(args as never)
-    case 'setContact':
-      return engine.setContact(args as never)
-    case 'removeContact':
-      return engine.removeContact(args as never)
-    case 'addSticker':
-      return engine.addSticker(args as never)
-    case 'removeSticker':
-      return engine.removeSticker(args as never)
-    case 'block':
-      return engine.block(args as never)
-    case 'unblock':
-      return engine.unblock(args as never)
-    case 'listDevices':
-      return engine.listDevices()
-    case 'revokeDevice':
-      return engine.revokeDevice(args as never)
-    case 'revokeOtherDevices':
-      return engine.revokeOtherDevices()
-    case 'setPush':
-      return engine.setPush(args as never)
-    case 'startCall':
-      return engine.startCall(args as never, tab)
-    case 'acceptCall':
-      return engine.acceptCall(args as never, tab)
-    case 'endCall':
-      return engine.endCall(args as never)
-    case 'signal':
-      return engine.signal(args as never)
-    case 'claimCall':
-      return engine.claimCall(args as never, tab)
-    case 'callState':
-      return engine.callState()
-    case 'joinGroupCall':
-      return engine.joinGroupCall(args as never)
-    case 'leaveGroupCall':
-      return engine.leaveGroupCall(args as never)
-    case 'publishGroupCall':
-      return engine.publishGroupCall(args as never)
-    case 'unpublishGroupCall':
-      return engine.unpublishGroupCall(args as never)
-    case 'pullGroupCall':
-      return engine.pullGroupCall(args as never)
-    case 'answerGroupCall':
-      return engine.answerGroupCall(args as never)
-    case 'layerGroupCall':
-      return engine.layerGroupCall(args as never)
-    case 'muteGroupCall':
-      return engine.muteGroupCall(args as never)
-    case 'groupCallOf':
-      return engine.groupCallOf(args as never)
-    case 'status':
-      return conn.currentStatus
-    case 'wipe':
-      return wipe(tab)
-  }
+const handlers: OpHandlers = {
+  query: ({ engine }, args) => engine.query(args),
+  view: ({ engine }, args, tab) => engine.view(args, tab),
+  presence: ({ engine }, args, tab) => engine.presence(args, tab),
+  typing: ({ engine }, args) => engine.typing(args),
+  markPlayed: ({ engine }, args) => engine.markPlayed(args),
+  read: ({ engine }, args) => engine.read(args),
+  loadOlder: ({ engine }, args) => engine.loadOlder(args),
+  send: ({ engine }, args) => engine.send(args),
+  retry: ({ engine }, args) => engine.retry(args),
+  discard: ({ engine }, args) => engine.discard(args),
+  releaseMedia: ({ engine }) => engine.releaseMedia(),
+  editMessage: ({ engine }, args) => engine.editMessage(args),
+  recallMessage: ({ engine }, args) => engine.recallMessage(args),
+  react: ({ engine }, args) => engine.react(args),
+  startSecretChat: ({ engine }, args) => engine.startSecretChat(args),
+  safetyCode: ({ engine }, args) => engine.safetyCode(args),
+  forward: ({ engine }, args) => engine.forward(args),
+  pinMessage: ({ engine }, args) => engine.pinMessage(args),
+  unpinMessage: ({ engine }, args) => engine.unpinMessage(args),
+  resolveUser: ({ engine }, args) => engine.resolveUser(args),
+  loadUser: ({ engine }, args) => engine.loadUser(args),
+  createGroup: ({ engine }, args) => engine.createGroup(args),
+  addMembers: ({ engine }, args) => engine.addMembers(args),
+  removeMember: ({ engine }, args) => engine.removeMember(args),
+  leaveChat: ({ engine }, args) => engine.leaveChat(args),
+  editTitle: ({ engine }, args) => engine.editTitle(args),
+  getInvite: ({ engine }, args) => engine.getInvite(args),
+  resetInvite: ({ engine }, args) => engine.resetInvite(args),
+  checkInvite: ({ engine }, args) => engine.checkInvite(args),
+  joinChat: ({ engine }, args) => engine.joinChat(args),
+  setSettings: ({ engine }, args) => engine.setSettings(args),
+  deleteDialog: ({ engine }, args) => engine.deleteDialog(args),
+  updateDialog: ({ engine }, args) => engine.updateDialog(args),
+  saveDraft: ({ engine }, args) => engine.saveDraft(args),
+  setContact: ({ engine }, args) => engine.setContact(args),
+  removeContact: ({ engine }, args) => engine.removeContact(args),
+  addSticker: ({ engine }, args) => engine.addSticker(args),
+  removeSticker: ({ engine }, args) => engine.removeSticker(args),
+  block: ({ engine }, args) => engine.block(args),
+  unblock: ({ engine }, args) => engine.unblock(args),
+  listDevices: ({ engine }) => engine.listDevices(),
+  revokeDevice: ({ engine }, args) => engine.revokeDevice(args),
+  revokeOtherDevices: ({ engine }) => engine.revokeOtherDevices(),
+  setPush: ({ engine }, args) => engine.setPush(args),
+  startCall: ({ engine }, args, tab) => engine.startCall(args, tab),
+  acceptCall: ({ engine }, args, tab) => engine.acceptCall(args, tab),
+  endCall: ({ engine }, args) => engine.endCall(args),
+  signal: ({ engine }, args) => engine.signal(args),
+  claimCall: ({ engine }, args, tab) => engine.claimCall(args, tab),
+  callState: ({ engine }) => engine.callState(),
+  joinGroupCall: ({ engine }, args) => engine.joinGroupCall(args),
+  leaveGroupCall: ({ engine }, args) => engine.leaveGroupCall(args),
+  publishGroupCall: ({ engine }, args) => engine.publishGroupCall(args),
+  unpublishGroupCall: ({ engine }, args) => engine.unpublishGroupCall(args),
+  pullGroupCall: ({ engine }, args) => engine.pullGroupCall(args),
+  answerGroupCall: ({ engine }, args) => engine.answerGroupCall(args),
+  layerGroupCall: ({ engine }, args) => engine.layerGroupCall(args),
+  muteGroupCall: ({ engine }, args) => engine.muteGroupCall(args),
+  groupCallOf: ({ engine }, args) => engine.groupCallOf(args),
+  status: ({ conn }) => conn.currentStatus,
+  wipe: (_rt, _args, tab) => wipe(tab),
 }
 
-/** 退出登录或会话失效：断开连接、删除本地库，然后通知所有标签页 */
+function run<O extends Op>(op: O, args: unknown, tab: string): unknown {
+  // BroadcastChannel 边界单点收窄：每个 Op 的实际参数与返回类型由 OpHandlers 静态检查
+  return handlers[op](runtime!, args as Ops[O]['args'], tab)
+}
+
+/** 退出登录或会话失效：断开连接、停掉定时器、删除本地库与密钥包装库，然后通知所有标签页 */
 async function wipe(by: string | null, reason?: 'revoked') {
   if (wiped || !runtime) return null
   wiped = true
-  const { pool, db, conn } = runtime
+  const { pool, db, store, conn, engine } = runtime
+  runtime = null
+  engine.dispose()
+  store.dispose()
   conn.stop()
   db.close()
   await pool.wipeFiles()
   await wipeBlobs()
+  await wipeWrapKey()
   // 发起者自己负责跳转，其他标签页收到后重新加载
   post({ k: 'wiped', by, reason })
   return null

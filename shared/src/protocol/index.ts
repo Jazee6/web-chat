@@ -594,10 +594,14 @@ export function chatPair(chatId: string): [string, string] | null {
 
 const GROUP_CHAT_ID = /^g:[A-Za-z0-9_-]{22}$/
 
+/** 字节数组编码为无填充 base64url */
+export function toBase64Url(bytes: Uint8Array): string {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+
 /** 16 字节随机数的 base64url（22 个字符） */
 export function randomToken(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16))
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
 }
 
 /** 群组 ID：g:{16 字节随机数的 base64url}，由建群的客户端生成，重放建群请求不会建出第二个群 */
@@ -838,7 +842,7 @@ export const methodParams = {
     text: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_TEXT_LENGTH)),
     entities: v.optional(Entities),
   }),
-  /** 撤回自己的文本消息（RECALL_WINDOW_MS 内），对所有成员生效 */
+  /** 撤回自己的消息（文本、媒体或秘密聊天的密文消息，RECALL_WINDOW_MS 内），对所有成员生效 */
   'messages.recall': v.object({ chat_id: ChatId, seq: Seq }),
   /**
    * 把一条自己读得到的文本或媒体消息转发到 to_chat_id，成为自己的一条新消息；媒体在服务端复制一份。
@@ -924,7 +928,7 @@ export const methodParams = {
   /** 拉黑与解除拉黑，见 ADR-0007 */
   'users.block': v.object({ user_id: UserId }),
   'users.unblock': v.object({ user_id: UserId }),
-  /** 删除对话：只适用于只读对话 */
+  /** 删除对话：适用于已离开的只读群组对话，或任意秘密聊天 */
   'dialogs.delete': v.object({ chat_id: ChatId }),
   /** 置顶、静音与草稿：只传要改的项。草稿只有成员能写，null 或空草稿表示清除 */
   'dialogs.update': v.object({
@@ -1190,6 +1194,8 @@ export type ErrorCode =
   | 'stale_epoch'
   /** 秘密聊天：对方没有能加入的设备（还没有设备打开过应用） */
   | 'no_keys'
+  /** 请求过于频繁 */
+  | 'rate_limited'
   | 'internal'
 
 // ---------- 媒体上传（HTTP） ----------

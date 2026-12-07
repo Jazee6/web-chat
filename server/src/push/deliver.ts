@@ -25,31 +25,40 @@ export function ringRecord(sql: Sql, events: FanoutEvent[], selfId: string): Mes
   return null
 }
 
-/** 有推送订阅、session 仍然有效的设备；session 已失效的清除订阅（每台 1 行） */
-export async function pushDevices(sql: Sql, env: Env, selfId: string, now: number): Promise<PushDevice[]> {
+/**
+ * 一次 D1 batch() 同时查有效 session 与通知用到的用户名字（合并为 1 次 D1 往返，见 08-free-tier-budget.md）；
+ * 没有订阅设备时直接返回空，不碰 D1。session 已失效的设备顺带清除订阅（每台 1 行）
+ */
+export async function fetchPushContext(
+  sql: Sql,
+  env: Env,
+  selfId: string,
+  userIds: string[],
+  now: number,
+): Promise<{ devices: PushDevice[]; names: Map<string, { id: string; name: string }> }> {
   const devices = sql.all<{ id: string; push: string }>('SELECT id, push FROM devices WHERE push IS NOT NULL AND revoked_at IS NULL')
-  if (devices.length === 0) return []
-  const { results } = await env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?')
-    .bind(selfId, new Date(now).toISOString())
-    .all<{ id: string }>()
-  const alive = new Set(results.map((s) => s.id))
+  if (devices.length === 0) return { devices: [], names: new Map() }
+  const unique = [...new Set(userIds)]
+  const sessionStmt = env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?').bind(selfId, new Date(now).toISOString())
+  const usersStmt =
+    unique.length > 0
+      ? env.DIRECTORY.prepare(`SELECT id, name FROM "user" WHERE id IN (${unique.map(() => '?').join(', ')})`).bind(...unique)
+      : null
+  const results = await env.DIRECTORY.batch(usersStmt ? [sessionStmt, usersStmt] : [sessionStmt])
+  const sessions = (results[0]?.results ?? []) as { id: string }[]
+  const alive = new Set(sessions.map((s) => s.id))
   for (const d of devices) if (!alive.has(d.id)) sql.run('UPDATE devices SET push = NULL WHERE id = ?', d.id)
-  return devices.filter((d) => alive.has(d.id))
-}
-
-/** 通知里显示的名字：有备注名的联系人用备注名 */
-export async function displayNames(sql: Sql, env: Env, ids: string[]): Promise<Map<string, { id: string; name: string }>> {
-  const unique = [...new Set(ids)]
-  const { results } = await env.DIRECTORY.prepare(`SELECT id, name FROM "user" WHERE id IN (${unique.map(() => '?').join(', ')})`)
-    .bind(...unique)
-    .all<{ id: string; name: string }>()
-  const names = new Map(results.map((u) => [u.id, u]))
-  const aliases = sql.all<{ user_id: string; alias: string }>(
-    `SELECT user_id, alias FROM relations WHERE contact = 1 AND alias IS NOT NULL AND user_id IN (${unique.map(() => '?').join(', ')})`,
-    ...unique,
-  )
-  for (const a of aliases) names.set(a.user_id, { id: a.user_id, name: a.alias })
-  return names
+  const liveDevices = devices.filter((d) => alive.has(d.id))
+  const users = (usersStmt ? (results[1]?.results ?? []) : []) as { id: string; name: string }[]
+  const names = new Map(users.map((u) => [u.id, u]))
+  if (unique.length > 0) {
+    const aliases = sql.all<{ user_id: string; alias: string }>(
+      `SELECT user_id, alias FROM relations WHERE contact = 1 AND alias IS NOT NULL AND user_id IN (${unique.map(() => '?').join(', ')})`,
+      ...unique,
+    )
+    for (const a of aliases) names.set(a.user_id, { id: a.user_id, name: a.alias })
+  }
+  return { devices: liveDevices, names }
 }
 
 /**

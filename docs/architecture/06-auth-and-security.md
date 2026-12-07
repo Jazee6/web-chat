@@ -155,32 +155,33 @@ Free 套餐的 Worker 每次调用只有 10ms CPU。2026-09-29 部署到 workers
 
 - **CSWSH（跨站 WebSocket 劫持）**：`/ws` 升级时强制检查 `Origin` 与本站一致；better-auth 的会话 cookie（`session_token`、`session_data`）改为 `SameSite=Strict` 作为双保险。OAuth 流程的 state cookie 必须保持默认的 `Lax`：IdP 回调是跨站的顶层跳转，设成 `Strict` 会导致回调时带不上 state cookie，校验失败。
 - **CSRF**：better-auth 自带 Origin 校验（`trustedOrigins`）；本应用自己的写操作端点同样检查 `Origin` / `Sec-Fetch-Site: same-origin`。
-- **CSP**：`default-src 'self'`；`script-src 'self'`（不允许 inline）；`img-src 'self' https://r2.chat.vuiki.com {IdP 头像域名} blob:`；`media-src 'self' https://r2.chat.vuiki.com blob:`；`connect-src 'self' wss://{host} https://*.r2.cloudflarestorage.com https://r2.chat.vuiki.com`（后者用于查看器下载图片）；`form-action 'self' {IdP 域名}`；`require-trusted-types-for 'script'`。**直接启用 Trusted Types**，因为不需要考虑兼容性。
-- 响应头统一设置 COOP / CORP 和 `Permissions-Policy`；只在需要时向 `camera` / `microphone` 开放权限。
+- **CSP 与响应头**：Worker 中间件与静态资源 `web/public/_headers` 统一设置安全头：
+  - `Content-Security-Policy`：`default-src 'self'`；`script-src 'self' 'wasm-unsafe-eval'`（SQLite / RNNoise WASM 需要）；`style-src 'self' 'unsafe-inline'`；`img-src 'self' {MEDIA_ORIGIN} https: data: blob:`；`media-src 'self' {MEDIA_ORIGIN} blob:`；`connect-src 'self' wss: https: data: blob:`；`worker-src 'self' blob:`；`frame-src 'self'`；`frame-ancestors 'self'`；`object-src 'none'`；`base-uri 'self'`；`form-action 'self' https:`（未强制启用 `require-trusted-types-for 'script'`，以兼容 React / Base UI 与音频工作线程）。
+  - 统一附加 `X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`Cross-Origin-Opener-Policy: same-origin` 与 `Permissions-Policy`（仅允许同源使用 `camera`、`microphone`、`display-capture`，关闭 `geolocation`、`payment`、`usb`）。
 
 ## 内容安全
 
 - 消息正文**不存也不渲染 HTML**：服务端只存 `text + entities`（偏移量 + 类型，与 Telegram 相同）。客户端把 entities 渲染成 React 元素，从根本上避免 XSS。
-- 每个入站帧都用 Valibot schema 校验。长度上限：正文 4096 字符，entities 100 个；媒体消息最多 10 项，文件名 255 字符。
+- 每个入站帧都用 Valibot schema 校验。长度上限：正文 4096 字符，entities 50 个（`MAX_ENTITIES`）；媒体消息最多 10 项，文件名 255 字符。
 - **媒体接口**（`POST /api/media/upload`、`DELETE /api/media`）与 `/ws` 一样校验 Origin，并用 cookie 缓存确认身份。媒体对象键里带着上传者 ID，发送与删除时都要求键是自己的待发键，见 [05 § 上传](./05-media.md#上传)。
-- **链接预览**（`POST /api/link-preview`、`/api/link-preview/image`）同样校验 Origin 与登录会话。抓取只允许 `https:` 与默认端口，拒绝 IP 字面量、保留域名、单段主机名与应用自己的域名，重定向逐跳检查，限时、限字节。取回的图片只接受常见位图格式，带 `nosniff` 与 `sandbox`，只交给发送方压缩，不在本站显示。卡片由发送方生成、可以被伪造，所以域名与去向总是取自正文里的链接，见 [05 § 链接预览](./05-media.md#链接预览)。
+- **链接预览**（`POST /api/link-preview`、`/api/link-preview/image`）同样校验 Origin 与登录会话。抓取只允许 `https:` 与默认端口，拒绝 IP 字面量、保留域名、单段主机名、应用自己的域名以及 `MEDIA_ORIGIN`，重定向逐跳检查，限时、限字节。取回的图片只接受常见位图格式，带 `nosniff` 与 `sandbox`，只交给发送方压缩，不在本站显示。卡片由发送方生成、可以被伪造，所以域名与去向总是取自正文里的链接，见 [05 § 链接预览](./05-media.md#链接预览)。
 
 ## 限流
 
 | 位置 | 机制 | 成本 |
 | --- | --- | --- |
-| 按用户 | `UserDO` 内存令牌桶（发送消息 20 条/10 秒，建群 10 个/小时……） | 零成本，天然按用户隔离 |
-| 按会话 | `ChatDO` 内存令牌桶（慢速模式） | 零成本 |
+| 按用户（WS） | `UserDO` 内存令牌桶（按方法分级：写消息/操作、建群/创建秘密聊天、资料查找、输入中等，超限返回 `rate_limited`） | 零成本，天然按用户隔离 |
+| 按会话（DO） | `ChatDO` 内存令牌桶（单会话写/读并发限流）+ 惰性建表（未初始化的任意 `chat_id` 探测只读不建表、0 行写入） | 零成本 |
+| HTTP API | Worker isolate 内存令牌桶（`/api/media/upload`、`/api/link-preview*` 按用户限流，超限返回 429） | 零成本 |
 | 登录 | 由 IdP 负责；better-auth 内置的限流器在 Workers 上无法跨实例共享，因此关闭 | — |
 
-内存令牌桶在对象休眠后会重置，这对防滥用可以接受。
+内存令牌桶在对象休眠或 isolate 回收后会重置，这对防突发滥用已足够且零存储成本。
 
 ## 权限模型
 
-- 权限判定只在 `ChatDO` 中进行，依据是 `members.role` 和 `rights`。
+- 权限判定只在 `ChatDO` 中进行，依据是 `members.role`。
 - 群组人数上限为 **20 人**（`MAX_GROUP_MEMBERS`），邀请和加入时都在 `ChatDO` 中校验。
-- 角色：`owner` / `admin` / `member`。
-- 管理员权限位参照 Telegram：`change_info`、`delete_messages`、`ban_users`、`invite_users`、`pin_messages`、`manage_admins`。
+- 当前角色：`owner` / `member`（细粒度 `admin` 角色与权限位留待后续扩展）。
 - **邀请链接**：`/join/{群组 ID 去掉 g: 前缀}.{令牌}`，令牌是 `ChatDO` 在 `info.invite` 里保存的 128 位随机数，按常量时间比较。群主重置即换一个令牌，所有旧链接随之失效。邀请码自带 chat_id，不需要全局表；令牌本身就是随机数，不必再做 HMAC。
 - 被群主移除的人不能凭链接回来：`members.left_seq` 指向他离开的那条服务消息，是 `member_remove` 就拒绝，不需要额外的字段。
 

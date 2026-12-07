@@ -59,6 +59,7 @@ export function useAttachments() {
 
   /** 视频处理完：处理不了或太长的按文件发送，原文件也超过上限时移除并提示 */
   const settleVideo = (item: Attachment, file: File, result: VideoResult) => {
+    if (!alive.current) return
     if (result.ok) {
       const { ok: _, ...video } = result
       return update(item.id, {
@@ -112,14 +113,18 @@ export function useAttachments() {
       // 解码失败（例如 Chrome 里的 HEIC）的改为按文件发送
       const asFile = { photo: false, media: prepareFile(file) }
       void preparePhoto(file).then(
-        (photo) =>
+        (photo) => {
+          if (!alive.current) return
           update(
             item.id,
             photo
               ? { media: photo, thumb: URL.createObjectURL(photo.preview), full: URL.createObjectURL(photo.file) }
               : asFile,
-          ),
-        () => update(item.id, asFile),
+          )
+        },
+        () => {
+          if (alive.current) update(item.id, asFile)
+        },
       )
     }
     if (accepted.length > 0) setItems((list) => [...list, ...accepted])

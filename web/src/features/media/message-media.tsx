@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { FileIcon } from 'lucide-react'
 import type { Media, SealedMedia } from 'shared/protocol'
 
@@ -10,6 +11,7 @@ import {
   AttachmentTrigger,
 } from '@/components/ui/attachment'
 import { Progress } from '@/components/ui/progress'
+import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { fadeOutMotion } from '@/features/chat/item-motion'
 import { saveSealed, useSealedUrls } from '@/features/secret/sealed-media'
@@ -55,6 +57,7 @@ export function SentMedia({ json, chatId, seq }: { json: string; chatId: string;
  * 大图与视频打开查看时才解开，文件点击下载时才解开
  */
 function SealedSentMedia({ media }: { media: SealedMedia[] }) {
+  const [downloading, setDownloading] = useState(false)
   const [first] = media
   const album = media.filter((m) => m.type === 'photo' || m.type === 'video')
   const gif = (m: (typeof album)[number]) => m.type === 'photo' && m.mime === 'image/gif'
@@ -62,11 +65,14 @@ function SealedSentMedia({ media }: { media: SealedMedia[] }) {
   const gifs = useSealedUrls(album.map((m) => (gif(m) ? { key: m.key, secret: m.secret, role: 'main', type: 'image/gif' } : null)))
 
   if (first?.type === 'file') {
-    const download = () =>
-      saveSealed({ key: first.key, secret: first.secret, role: 'main', type: first.mime }, first.name).catch(() =>
-        toast.add({ type: 'error', title: "Couldn't download the file" }),
-      )
-    return <FileAttachment name={first.name} size={first.size} onDownload={download} />
+    const download = () => {
+      if (downloading) return
+      setDownloading(true)
+      void saveSealed({ key: first.key, secret: first.secret, role: 'main', type: first.mime }, first.name)
+        .catch(() => toast.add({ type: 'error', title: "Couldn't download the file" }))
+        .finally(() => setDownloading(false))
+    }
+    return <FileAttachment name={first.name} size={first.size} onDownload={download} downloading={downloading} />
   }
   // 秘密聊天里的贴纸不能添加到我的贴纸
   if (first?.type === 'sticker') return <StickerMessage sticker={first} />
@@ -144,12 +150,14 @@ function FileAttachment({
   size,
   href,
   onDownload,
+  downloading = false,
   progress,
 }: {
   name: string
   size: number
   href?: string
   onDownload?: () => void
+  downloading?: boolean
   /** 发送中的上传进度（0–100，null 为不定进度）；undefined 表示不在发送 */
   progress?: number | null
 }) {
@@ -157,9 +165,7 @@ function FileAttachment({
   return (
     <div className="p-px">
       <Attachment state={progress !== undefined ? 'uploading' : 'done'} className="max-w-72">
-        <AttachmentMedia>
-          <FileIcon />
-        </AttachmentMedia>
+        <AttachmentMedia>{downloading ? <Spinner /> : <FileIcon />}</AttachmentMedia>
         <AttachmentContent>
           <AttachmentTitle>{name}</AttachmentTitle>
           {progress !== undefined ? (
@@ -174,7 +180,7 @@ function FileAttachment({
             render={<a href={href} download={name} rel="noreferrer" />}
           />
         )}
-        {onDownload && <AttachmentTrigger aria-label={`Download ${name}`} onClick={onDownload} />}
+        {onDownload && <AttachmentTrigger aria-label={`Download ${name}`} disabled={downloading} onClick={onDownload} />}
       </Attachment>
     </div>
   )

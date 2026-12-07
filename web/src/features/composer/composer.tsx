@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import { ArrowUpIcon, CheckIcon, FileIcon, ImageIcon, MicIcon, PencilIcon, PlusIcon, ReplyIcon, StickerIcon, XIcon } from 'lucide-react'
 import { MAX_TEXT_LENGTH, TYPING_THROTTLE_MS, parseSecretChatId, type Draft, type MessageEntity, type SavedSticker } from 'shared/protocol'
+import { safeSlice } from 'shared/text'
 
 import {
   AlertDialog,
@@ -219,7 +220,7 @@ export function Composer({
 
   // 要保存的草稿：编辑消息时是暂存的文字；只有空白不算。草稿只存文字，提及不随草稿保存
   // 超长的部分不存（服务端同样有长度上限，存不进去的草稿会一直重试）
-  const draftText = (editing ? (stash?.text ?? '') : text).slice(0, MAX_TEXT_LENGTH)
+  const draftText = safeSlice(editing ? (stash?.text ?? '') : text, MAX_TEXT_LENGTH)
   const draft: Draft = { text: draftText.trim() ? draftText : '', reply_to: target?.mode === 'reply' ? target.seq : null }
   const latestDraft = useRef(draft)
   // 恢复回复目标的回调经 ref 读取：草稿的恢复与保存只随会话变化，不随会话页重渲染
@@ -290,7 +291,7 @@ export function Composer({
       const t = textareaRef.current?.value ?? ''
       const full = t ? `${t}\n${shared.text}` : shared.text
       // oxlint-disable-next-line react/set-state-in-effect
-      setText(full.slice(0, MAX_TEXT_LENGTH))
+      setText(safeSlice(full, MAX_TEXT_LENGTH))
       if (tooLong(full)) toast.add({ type: 'info', title: 'Shared text was shortened', description: `Messages can be up to ${MAX_TEXT_LENGTH} characters.` })
     }
     if (shared.files.length > 0) addFiles(shared.files, 'auto')
