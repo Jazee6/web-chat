@@ -111,6 +111,10 @@ sequenceDiagram
 
 - **没有独立的登录页**：前端检测到未登录时，直接发起 `signIn.social`（1.7 起 Generic OAuth 提供方注册为普通社交提供方）。`/login` 路由只用于展示错误，例如 IdP 拒绝授权。
 - 退出登录时调用 `authClient.signOut()`。better-auth 1.7 会自动完成 OIDC RP 发起的登出：跳转到 IdP 的 `end_session_endpoint`，登出后再回到应用首页。如果只想退出本应用，可以设置 `disableProviderLogout: true`。
+- **IdP 通知退出**（OIDC Back-Channel Logout 1.0，`server/src/auth/backchannel-logout.ts`）：在 IdP 登记 `{BETTER_AUTH_URL}/api/auth/backchannel-logout` 后，用户在 IdP 退出、被封禁或失去访问权限时，IdP 的服务端把签名的登出令牌 POST 到这里。
+  - 登录时把 ID Token 的 `sid` 记在 `session.idpSessionId`。令牌带 `sid` 时只结束对应的那台设备；只有 `sub` 时结束该用户在令牌签发之前登录的所有设备。加这一列之前登录的设备没有 `sid`，要重新登录后才能按 `sid` 找到。
+  - 处理与移除设备相同：删除 D1 的 session，`UserDO` 记录 `revoked_at` 并以 `4001` 断开，设备随后清空本地库，**包括只存在本机的秘密聊天历史**，与自己退出登录一致。
+  - 重放没有影响，所以不记录 `jti`：带 `sid` 的已经没有可删的，只有 `sub` 的不碰签发之后的登录。
 
 ## 会话与设备
 

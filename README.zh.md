@@ -70,6 +70,7 @@ bun run deploy                                  # 执行 D1 迁移、构建并�
 | --- | --- |
 | 回调地址 | `https://<应用域名>/api/auth/callback/idp` |
 | 登出后跳回 | `https://<应用域名>/` |
+| 后端通道登出地址（可选） | `https://<应用域名>/api/auth/backchannel-logout` |
 | 客户端认证方式 | `client_secret_basic` |
 | Scope | `openid profile email`（开启 PKCE） |
 

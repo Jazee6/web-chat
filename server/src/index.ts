@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { CLOSE_OUTDATED, PROTOCOL_PARAM, PROTOCOL_VERSION } from 'shared/protocol'
 import { getAuth, requestIdentity } from './auth'
+import { backchannelLogout } from './auth/backchannel-logout'
 import { mirrorSignedIn, redirectLandingEn, serveRoot } from './landing'
 import { linkPreview } from './link-preview'
 import { media } from './media'
@@ -74,6 +75,8 @@ app.use(async (c, next) => {
   await next()
 })
 
+// 要在 better-auth 的通配路由之前
+app.route('/api/auth/backchannel-logout', backchannelLogout)
 app.on(['GET', 'POST'], '/api/auth/*', async (c) =>
   mirrorSignedIn(await getAuth().handler(c.req.raw), new URL(c.req.url).protocol === 'https:'),
 )

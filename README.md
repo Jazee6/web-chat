@@ -70,6 +70,7 @@ Register a client with your provider:
 | --- | --- |
 | Redirect URI | `https://<app domain>/api/auth/callback/idp` |
 | Post-logout redirect URI | `https://<app domain>/` |
+| Back-channel logout URI (optional) | `https://<app domain>/api/auth/backchannel-logout` |
 | Client authentication | `client_secret_basic` |
 | Scopes | `openid profile email` (PKCE is on) |
 

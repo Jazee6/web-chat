@@ -34,7 +34,7 @@
 | 表 | 用途 | 本应用关心的字段 |
 | --- | --- | --- |
 | `user` | 用户资料，以 IdP 为准，每次登录时覆盖 | `id`（也是 `UserDO` 的名字）、`name`、`email`、`image`（IdP 头像 URL）；`username`、`bio` 为后续计划扩展 |
-| `session` | 登录会话，对应本应用的**设备** | `id`（即 `device_id`）、`userId`、`expiresAt`、`userAgent` |
+| `session` | 登录会话，对应本应用的**设备** | `id`（即 `device_id`）、`userId`、`expiresAt`、`userAgent`、`idpSessionId`（IdP 会话，ID Token 的 `sid`） |
 | `account` | 与 IdP 账号的关联 | `providerId`、`accountId`（IdP 的 `sub`） |
 | `verification` | OAuth `state` / PKCE 等临时数据 | — |
 

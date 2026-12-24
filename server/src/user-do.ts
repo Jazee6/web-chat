@@ -1385,6 +1385,11 @@ export class UserDO extends DurableObject<Env> {
     await this.announceDevices(selfId)
   }
 
+  /** IdP 通知退出、session 已从 D1 删除后调用：与移除设备相同 */
+  async onSessionsEnded(selfId: string, deviceIds: string[]): Promise<void> {
+    this.revoke(selfId, deviceIds)
+  }
+
   /** 由 ChatDO 调用：秘密聊天有了新的提交或设备变化，推给所有设备 */
   async onSecret(chatId: string): Promise<void> {
     this.emit(this.ctx.getWebSockets(), [{ type: 'secret', chat_id: chatId }])

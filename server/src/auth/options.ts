@@ -11,7 +11,7 @@ export type AuthEnv = {
   OAUTH_CLIENT_SECRET: string
 }
 
-const PROVIDER_ID = 'idp'
+export const PROVIDER_ID = 'idp'
 /** cookie 缓存有效期（秒）：被移除的设备最多还能凭缓存通过 Worker 校验这么久，UserDO 据此保留移除记录 */
 export const COOKIE_CACHE_MAX_AGE = 5 * 60
 
@@ -24,6 +24,8 @@ export function authOptions(env: AuthEnv, database: BetterAuthOptions['database'
       expiresIn: 60 * 60 * 24 * 60, // 60 天
       updateAge: 60 * 60 * 24, // 每天最多续期一次，控制 D1 写入
       cookieCache: { enabled: true, maxAge: COOKIE_CACHE_MAX_AGE, strategy: 'compact' },
+      // IdP 那边的会话（ID Token 的 sid）：IdP 通知退出时据此找到对应的设备
+      additionalFields: { idpSessionId: { type: 'string', required: false, input: false, returned: false } },
     },
     rateLimit: { enabled: false }, // 内置限流在 Workers 上无法跨实例共享
     telemetry: { enabled: false },

@@ -1,13 +1,26 @@
 import { env } from 'cloudflare:workers'
 import { betterAuth } from 'better-auth'
 import { getCookieCache } from 'better-auth/cookies'
-import { authOptions } from './options'
+import { decode } from 'hono/jwt'
+import { authOptions, PROVIDER_ID } from './options'
+
+/** 本次登录对应的 IdP 会话。better-auth 先把验证过的 ID Token 写进 account，再创建 session */
+async function currentIdpSessionId(userId: string): Promise<string | null> {
+  const account = await env.DIRECTORY.prepare('SELECT idToken FROM account WHERE userId = ? AND providerId = ? ORDER BY updatedAt DESC LIMIT 1')
+    .bind(userId, PROVIDER_ID)
+    .first<{ idToken: string | null }>()
+  const sid = account?.idToken ? decode(account.idToken).payload.sid : null
+  return typeof sid === 'string' ? sid : null
+}
 
 function createAuth() {
   return betterAuth({
     ...authOptions(env, env.DIRECTORY),
     databaseHooks: {
       session: {
+        create: {
+          before: async (session) => ({ data: { ...session, idpSessionId: await currentIdpSessionId(session.userId) } }),
+        },
         delete: {
           // 退出登录：UserDO 不经手 session 的删除，要告诉它设备少了一台，秘密聊天才会把这台设备移出组
           after: async (session) => {

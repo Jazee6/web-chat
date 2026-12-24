@@ -79,7 +79,7 @@ export function RedirectToSignIn() {
   return <Splash />
 }
 
-/** 本设备在其他设备上被移除：本地数据已清空，由用户决定是否重新登录 */
+/** 本设备在其他设备上被移除，或在 IdP 那边退出：本地数据已清空，由用户决定是否重新登录 */
 function Removed() {
   const [redirecting, setRedirecting] = useState(false)
   return (
@@ -90,7 +90,7 @@ function Removed() {
         </EmptyMedia>
         <EmptyTitle role="heading" aria-level={1}>This device was removed</EmptyTitle>
         <EmptyDescription>
-          You were signed out from another device, and your chats were cleared from this one.
+          You were signed out, and your chats were cleared from this device.
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
