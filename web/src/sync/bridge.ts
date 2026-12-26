@@ -196,6 +196,8 @@ export type Ops = {
   status: { args: Record<string, never>; result: ConnectionStatus }
   /** 断开连接并删除本地库 */
   wipe: { args: Record<string, never>; result: null }
+  /** 标签页发现 session 已失效：由同步 Worker 决定清空还是保留本机数据，结果广播为 wiped 或 signed_out */
+  sessionEnded: { args: Record<string, never>; result: null }
 }
 
 export type Op = keyof Ops
@@ -270,6 +272,8 @@ export type WorkerMessage =
   | { k: 'upload'; random_id: number; progress: number | null }
   /** 本地库已删除；by 为发起删除的标签页，reason 为 revoked 表示本设备在其他设备上被移除 */
   | { k: 'wiped'; by: string | null; reason?: 'revoked' }
+  /** 被 IdP 结束了登录：同步 Worker 已停止，本地库保留 */
+  | { k: 'signed_out' }
 
 /** Leader 标签页启动 Worker 后发送的第一条消息 */
 export type InitMessage = { k: 'init'; userId: string }

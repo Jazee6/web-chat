@@ -20,7 +20,7 @@ export function AppLayout({ boot }: { boot: Boot }) {
   const syncFailed = useSyncFailed()
   if (!boot.me) {
     if (boot.reason === 'offline') return <Offline />
-    return boot.reason === 'removed' ? <Removed /> : <RedirectToSignIn />
+    return boot.reason === 'signed-out' ? <RedirectToSignIn /> : <SessionEnded kept={boot.reason === 'kept'} />
   }
   if (syncFailed) return <StorageFailed />
 
@@ -79,8 +79,8 @@ export function RedirectToSignIn() {
   return <Splash />
 }
 
-/** 本设备在其他设备上被移除，或在 IdP 那边退出：本地数据已清空，由用户决定是否重新登录 */
-function Removed() {
+/** 本设备在其他设备上被移除（本地数据已清空），或被 IdP 结束了登录（kept，数据还在）：由用户决定是否重新登录 */
+function SessionEnded({ kept }: { kept: boolean }) {
   const [redirecting, setRedirecting] = useState(false)
   return (
     <Empty className="h-svh">
@@ -88,9 +88,13 @@ function Removed() {
         <EmptyMedia variant="icon">
           <MonitorOffIcon />
         </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={1}>This device was removed</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={1}>
+          {kept ? 'You were signed out' : 'This device was removed'}
+        </EmptyTitle>
         <EmptyDescription>
-          You were signed out, and your chats were cleared from this device.
+          {kept
+            ? 'Your chats are still on this device. Sign in again to continue.'
+            : 'You were signed out from another device, and your chats were cleared from this one.'}
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

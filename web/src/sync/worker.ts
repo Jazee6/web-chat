@@ -24,13 +24,16 @@ import { Store, intact, migrate } from './store'
 
 /** 上一任 Leader 的 Worker 可能还没释放 OPFS 句柄，安装 VFS 时带退避重试 */
 const POOL_INSTALL_ATTEMPTS = 8
+/** 没问到 session 为什么结束时，隔多久再问 */
+const ENDED_RETRY_MS = 5000
 
 type Runtime = { pool: SAHPoolUtil; db: Database; store: Store; conn: Connection; engine: Engine }
 type OpHandlers = { [O in Op]: (rt: Runtime, args: Ops[O]['args'], tab: string) => Ops[O]['result'] | Promise<Ops[O]['result']> }
 
 const channel = new BroadcastChannel(CHANNEL)
 let runtime: Runtime | null = null
-let wiped = false
+/** 本地库已删除或关闭，等标签页重新加载 */
+let stopped = false
 let restarting = false
 /** 启动失败：之后打开的标签页也要知道 */
 let failed = false
@@ -41,7 +44,7 @@ function post(message: WorkerMessage) {
 
 channel.onmessage = (e: MessageEvent<TabMessage | WorkerMessage>) => {
   const message = e.data
-  if (message.k !== 'call' || wiped) return
+  if (message.k !== 'call' || stopped) return
   if (failed) {
     post({ k: 'failed' })
     return
@@ -76,7 +79,7 @@ addEventListener('unhandledrejection', checkIntact)
  * 发件箱随本地库一起丢失。期间收到的请求不再处理，由标签页在 ready 后重放
  */
 function checkIntact() {
-  if (!runtime || wiped || restarting || intact(runtime.db)) return
+  if (!runtime || stopped || restarting || intact(runtime.db)) return
   restarting = true
   const { conn, db, engine, store } = runtime
   runtime = null
@@ -219,6 +222,10 @@ const handlers: OpHandlers = {
   groupCallOf: ({ engine }, args) => engine.groupCallOf(args),
   status: ({ conn }) => conn.currentStatus,
   wipe: (_rt, _args, tab) => wipe(tab),
+  sessionEnded: async () => {
+    await sessionEnded()
+    return null
+  },
 }
 
 function run<O extends Op>(op: O, args: unknown, tab: string): unknown {
@@ -226,16 +233,21 @@ function run<O extends Op>(op: O, args: unknown, tab: string): unknown {
   return handlers[op](runtime!, args as Ops[O]['args'], tab)
 }
 
-/** 退出登录或会话失效：断开连接、停掉定时器、删除本地库与密钥包装库，然后通知所有标签页 */
-async function wipe(by: string | null, reason?: 'revoked') {
-  if (wiped || !runtime) return null
-  wiped = true
-  const { pool, db, store, conn, engine } = runtime
+/** 断开连接、停掉定时器、关闭本地库，此后不再处理任何请求 */
+function shutDown({ db, store, conn, engine }: Runtime) {
+  stopped = true
   runtime = null
   engine.dispose()
   store.dispose()
   conn.stop()
   db.close()
+}
+
+/** 退出登录或本设备被移除：删除本地库与密钥包装库，然后通知所有标签页 */
+async function wipe(by: string | null, reason?: 'revoked') {
+  if (stopped || !runtime) return null
+  const { pool } = runtime
+  shutDown(runtime)
   await pool.wipeFiles()
   await wipeBlobs()
   await wipeWrapKey()
@@ -244,11 +256,45 @@ async function wipe(by: string | null, reason?: 'revoked') {
   return null
 }
 
+/** 本设备的 session 是不是被 IdP 结束的；问不到（离线、服务端出错）时为 null */
+async function endedByIdp(deviceId: string | null): Promise<boolean | null> {
+  if (!deviceId) return false
+  try {
+    const res = await fetch(`/api/auth/ended-by-idp/${encodeURIComponent(deviceId)}`, { credentials: 'same-origin' })
+    return res.ok ? ((await res.json()) as { ended: boolean }).ended : null
+  } catch {
+    return null
+  }
+}
+
 /**
- * 本设备已在其他设备上被移除：先清掉 cookie（session 已不存在，sign-out 只删 cookie，不会跳 IdP 登出），
- * 再删除本地库。顺序不能反：标签页收到 wiped 就会重新加载，cookie 缓存还在的话会再次连上并被关闭
+ * session 已失效：被 IdP 结束的保留本地库，重新登录后接着用；其他情况（被移除、过期）删除。
+ * 问不到原因时什么都不做并返回 false：删掉的秘密聊天找不回来，宁可稍后再问
  */
+async function sessionEnded(reason?: 'revoked'): Promise<boolean> {
+  if (stopped || !runtime) return true
+  const ended = await endedByIdp(runtime.store.deviceId)
+  if (ended === null) return false
+  if (reason === 'revoked') await clearCookies()
+  if (!ended) {
+    await wipe(null, reason)
+  } else if (runtime && !stopped) {
+    shutDown(runtime)
+    post({ k: 'signed_out' })
+  }
+  return true
+}
+
+/** 服务端以 CLOSE_REVOKED 断开了本设备，连接不会再重试：直到问到原因为止 */
 async function revoked() {
+  while (!(await sessionEnded('revoked'))) await new Promise((resolve) => setTimeout(resolve, ENDED_RETRY_MS))
+}
+
+/**
+ * 清掉 cookie（session 已经没有了，sign-out 只删 cookie，不会跳 IdP 登出）。要在通知标签页之前：
+ * 它们收到后会重新加载，cookie 缓存还在的话会再次连上并被关闭
+ */
+async function clearCookies() {
   try {
     await fetch('/api/auth/sign-out', {
       method: 'POST',
@@ -259,15 +305,14 @@ async function revoked() {
   } catch {
     // 下次连上时仍会被关闭，届时再试
   }
-  await wipe(null, 'revoked')
 }
 
-/** 握手接连失败时确认登录状态：只有明确未登录才删除本地库，网络错误不算 */
+/** 握手接连失败时确认登录状态：只有明确未登录才算，网络错误不算 */
 async function checkSession() {
   try {
     const res = await fetch('/api/auth/get-session', { credentials: 'same-origin' })
     if (!res.ok) return
-    if ((await res.json()) === null) await wipe(null)
+    if ((await res.json()) === null) await sessionEnded()
   } catch {
     // 离线
   }

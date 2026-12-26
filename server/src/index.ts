@@ -76,7 +76,7 @@ app.use(async (c, next) => {
 })
 
 // 要在 better-auth 的通配路由之前
-app.route('/api/auth/backchannel-logout', backchannelLogout)
+app.route('/api/auth', backchannelLogout)
 app.on(['GET', 'POST'], '/api/auth/*', async (c) =>
   mirrorSignedIn(await getAuth().handler(c.req.raw), new URL(c.req.url).protocol === 'https:'),
 )

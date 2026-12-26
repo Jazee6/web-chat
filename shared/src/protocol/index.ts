@@ -100,7 +100,7 @@ export const MAX_SFU_SDP_LENGTH = 15 * 1024
 
 /** WebSocket 关闭码：同一设备的新连接顶替了旧连接，旧连接不能再重连，否则两边会互相踢下线 */
 export const CLOSE_REPLACED = 4000
-/** WebSocket 关闭码：设备已被移除，客户端应退出登录并清空本地数据 */
+/** WebSocket 关闭码：设备的 session 已结束。客户端应退出登录；除非是 IdP 结束的，还要清空本地数据 */
 export const CLOSE_REVOKED = 4001
 /** WebSocket 关闭码：客户端的协议版本与服务端不一致，客户端应重载页面换成新版本 */
 export const CLOSE_OUTDATED = 4002

@@ -104,8 +104,7 @@ class FakeServer {
 }
 
 /** 一台设备：自己的本地库与 Secrets，经模拟的连接访问服务端 */
-function device(server: FakeServer, user: string, deviceId: string) {
-  const db = new sqlite3.oo1.DB(':memory:')
+function device(server: FakeServer, user: string, deviceId: string, db = new sqlite3.oo1.DB(':memory:')) {
   migrate(db)
   const store = new Store(db, user, () => {})
   const conn = {
@@ -213,6 +212,40 @@ describe('Secrets', () => {
     const third = await send(server, b1again, 'back', [a1, a2])
     await vi.waitFor(() => expect(shown(a1, third)).toEqual({ kind: 'text', text: 'back' }))
     await vi.waitFor(() => expect(shown(a2, third)).toEqual({ kind: 'text', text: 'back' }))
+  })
+
+  test('signing in again on kept data joins as a new device and keeps the history', async () => {
+    const server = new FakeServer()
+    const a1 = device(server, 'alice', 'a1')
+    const b1 = device(server, 'bob', 'b1')
+    await Promise.all([a1.secrets.onOpen(), b1.secrets.onOpen()])
+    await a1.secrets.start('bob', CHAT, 1)
+    await b1.secrets.reconcile(CHAT)
+    const first = await send(server, a1, 'before', [a1, b1])
+    await vi.waitFor(() => expect(shown(b1, first)).toEqual({ kind: 'text', text: 'before' }))
+
+    // bob 被 IdP 结束登录：服务端不再有 b1；期间 alice 用旧纪元发了一条
+    server.keys.delete('b1')
+    const between = await send(server, a1, 'between', [a1])
+    // 用同一个本地库重新登录，设备 ID 换了
+    const b2 = device(server, 'bob', 'b2', b1.db)
+    await b2.secrets.onOpen()
+    await b2.secrets.reconcile(CHAT)
+    expect(b2.epoch()).toBeNull()
+    expect(server.epoch).toBe(1)
+    expect(server.resetCalls).toBe(0)
+
+    await a1.secrets.refresh(CHAT)
+    expect(server.leaves.map((l) => l.device_id)).toEqual(['a1', 'b2'])
+    await b2.secrets.reconcile(CHAT)
+    expect([a1.epoch(), b2.epoch()]).toEqual([2, 2])
+
+    b2.store.tx(() => b2.store.putMessages(CHAT, [server.messages[between - 1]!]))
+    b2.secrets.unseal()
+    await vi.waitFor(() => expect(shown(b2, between)).toEqual({ kind: 'text', text: 'between' }))
+    expect(shown(b2, first)).toEqual({ kind: 'text', text: 'before' })
+    const after = await send(server, b2, 'after', [a1, b2])
+    await vi.waitFor(() => expect(shown(a1, after)).toEqual({ kind: 'text', text: 'after' }))
   })
 
   test('a device whose wrapping key is gone rejoins as a new device', async () => {

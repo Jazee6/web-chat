@@ -4,7 +4,7 @@ import { clearMediaCache } from '@/features/media/cache'
 import { clearBadge } from '@/features/notifications/badge'
 import { releasePush, resetPushOnDevice, restorePush } from '@/features/notifications/push'
 import { clearShare } from '@/features/share/stash'
-import { call, onWiped } from '@/sync/client'
+import { call, onSignedOut, onWiped } from '@/sync/client'
 import { wipeLocalData } from '@/sync/local-data'
 
 const authClient = createAuthClient()
@@ -13,6 +13,8 @@ const PROVIDER_ID = 'idp'
 const ME_KEY = 'web-chat:me'
 /** 本设备在其他设备上被移除：不自动跳转 IdP（IdP 会话还在时会静默重新登录），先告知用户 */
 const REMOVED_KEY = 'web-chat:removed'
+/** 被 IdP 结束了登录、本机数据还留着：值为数据所属的用户 ID */
+const KEPT_KEY = 'web-chat:kept'
 /** 退出登录时同步 Worker 没删完本机数据：下次启动在显示任何页面之前删 */
 const WIPE_PENDING_KEY = 'web-chat:wipe-pending'
 /** 退出登录时最多等同步 Worker 删多久；超时照常跳转，剩下的留给下次启动 */
@@ -20,7 +22,7 @@ const WIPE_WAIT_MS = 10_000
 
 export type Me = { id: string; name: string; email: string; image: string | null }
 
-export type Boot = { me: Me } | { me: null; reason: 'signed-out' | 'removed' | 'offline' }
+export type Boot = { me: Me } | { me: null; reason: 'signed-out' | 'removed' | 'kept' | 'offline' }
 
 function readMe(): Me | null {
   try {
@@ -64,6 +66,23 @@ function wasRemoved() {
     return localStorage.getItem(REMOVED_KEY) !== null
   } catch {
     return false
+  }
+}
+
+function setKept(userId: string | null) {
+  try {
+    if (userId) localStorage.setItem(KEPT_KEY, userId)
+    else localStorage.removeItem(KEPT_KEY)
+  } catch {
+    // 存储不可用：直接跳转 IdP；换了账号时同步 Worker 仍会删掉上一个账号的本地库
+  }
+}
+
+function keptUser() {
+  try {
+    return localStorage.getItem(KEPT_KEY)
+  } catch {
+    return null
   }
 }
 
@@ -126,6 +145,16 @@ async function fetchMe(): Promise<Me | null> {
  */
 export async function bootstrap(): Promise<Boot> {
   await finishWipe()
+  // 被 IdP 结束了登录：本机数据留着，只关掉通知，重新登录后接着用
+  onSignedOut(() => {
+    const me = readMe() // 其他标签页可能已经处理过
+    if (me) setKept(me.id)
+    writeMe(null)
+    clearBadge()
+    void resetPushOnDevice()
+      .catch(() => {})
+      .then(() => location.reload())
+  })
   // 退出登录、会话失效或本设备被移除后，本标签页重新走启动流程
   onWiped((reason) => {
     writeMe(null)
@@ -140,8 +169,16 @@ export async function bootstrap(): Promise<Boot> {
   }
   try {
     const me = await fetchMe()
-    if (!me) return { me: null, reason: wasRemoved() ? 'removed' : 'signed-out' }
+    if (!me) return { me: null, reason: wasRemoved() ? 'removed' : keptUser() ? 'kept' : 'signed-out' }
     setRemoved(false)
+    const kept = keptUser()
+    if (kept && kept !== me.id) {
+      // 换了账号登录：留着的是上一个账号的数据，在同步 Worker 启动之前删掉
+      setWipePending(true)
+      await finishWipe()
+      await clearDeviceState()
+    }
+    setKept(null)
     writeMe(me)
     return { me }
   } catch {
@@ -160,7 +197,12 @@ async function verify(cached: Me) {
     writeMe(me) // 资料可能在 IdP 更新过
     return
   }
-  // 已退出或换了账号：删除本地库后重新启动
+  if (!me) {
+    // 会话已失效：清空还是保留由同步 Worker 决定，结果经 onWiped / onSignedOut 通知。它没启动成功时留到下次
+    await call('sessionEnded', {}).catch(() => {})
+    return
+  }
+  // 换了账号：删除本地库后重新启动
   await wipe()
   writeMe(null)
   await clearDeviceState()

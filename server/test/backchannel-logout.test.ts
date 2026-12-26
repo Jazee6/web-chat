@@ -41,7 +41,11 @@ async function signIn(user: { id: string }, sub: string, sid: string) {
 }
 
 const sessionIds = async (userId: string) =>
-  (await env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ?').bind(userId).all<{ id: string }>()).results.map((r) => r.id)
+  (await env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?').bind(userId, new Date().toISOString()).all<{ id: string }>()).results.map((r) => r.id)
+
+/** 设备的 session 失效后来问原因 */
+const endedByIdp = async (deviceId: string) =>
+  (await (await SELF.fetch(`http://localhost:5173/api/auth/ended-by-idp/${deviceId}`)).json<{ ended: boolean }>()).ended
 
 describe('IdP 通知退出', () => {
   it('经 IdP 登录时记下 sid，之后按它找到设备', async () => {
@@ -65,7 +69,28 @@ describe('IdP 通知退出', () => {
     const session = await env.DIRECTORY.prepare('SELECT idpSessionId FROM session WHERE idpSessionId = ?').bind(sid).first()
     expect(session).toEqual({ idpSessionId: sid })
     expect((await notify(await sign({ sub, sid }))).status).toBe(204)
-    expect(await env.DIRECTORY.prepare('SELECT 1 FROM session WHERE idpSessionId = ?').bind(sid).first()).toBeNull()
+    const now = new Date().toISOString()
+    expect(await env.DIRECTORY.prepare('SELECT 1 FROM session WHERE idpSessionId = ? AND expiresAt > ?').bind(sid, now).first()).toBeNull()
+    // 原来的 cookie 不能再用
+    const cookies = finished.headers.getSetCookie().map((c) => c.split(';')[0]!)
+    const token = cookies.find((c) => c.startsWith('better-auth.session_token='))!
+    const res = await SELF.fetch(`${origin}/api/auth/get-session`, { headers: { Cookie: token } })
+    expect(await res.json()).toBeNull()
+  })
+
+  it('设备能分清是被 IdP 结束的还是被移除的', async () => {
+    const user = await createUser()
+    const sub = uid()
+    const [ended, removed, current] = [await signIn(user, sub, 'x'), await signIn(user, sub, 'y'), await signIn(user, sub, 'z')]
+    const connection = await connect(user.id, current)
+    await notify(await sign({ sub, sid: 'x' }))
+    await connection.call('devices.revoke', { device_id: removed })
+    expect(await Promise.all([ended, removed, current, uid()].map(endedByIdp))).toEqual([true, false, false, false])
+    // 被 IdP 结束的不再列为设备；之后移除所有其他设备时，它也算被移除
+    const list = await connection.call('devices.list', {})
+    expect(list.ok && list.r.devices.map((d) => d.id)).toEqual([current])
+    await connection.call('devices.revokeOthers', {})
+    expect(await endedByIdp(ended)).toBe(false)
   })
 
   it('带 sid：只结束那次登录对应的设备，断开它的连接', async () => {

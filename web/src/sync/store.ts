@@ -539,6 +539,29 @@ export class Store {
     })
   }
 
+  // ---------- 本设备 ----------
+
+  /** 本设备的 ID（= session.id）；还没连上过时为 null */
+  get deviceId(): string | null {
+    return (this.db.selectValue("SELECT value FROM kv WHERE key = 'device_id'") as string | undefined) ?? null
+  }
+
+  /**
+   * 记下本设备的 ID。与之前的不同，说明被 IdP 结束登录后又重新登录了，对秘密聊天来说是一台新设备：
+   * 忘掉旧设备的私钥与 MLS 状态，等成员把它加进来；旧纪元的密钥留着，之前的消息照样解得开
+   */
+  setDeviceId(id: string) {
+    const previous = this.deviceId
+    if (previous === id) return
+    this.db.exec({
+      sql: "INSERT INTO kv (key, value) VALUES ('device_id', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      bind: [id],
+    })
+    if (previous === null) return
+    this.db.exec('DELETE FROM secret_keys')
+    for (const chatId of this.db.selectValues('SELECT chat_id FROM secret_groups').map(String)) this.dropSecretGroup(chatId)
+  }
+
   // ---------- 账号设置 ----------
 
   /** 完整设置存成 kv 里的一个 JSON，UI 用 json_extract 读取 */

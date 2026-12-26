@@ -215,7 +215,7 @@ CREATE TABLE fanout_retry (                    -- 按目标用户记录重试退
 ## 客户端 SQLite（OPFS）
 
 ```sql
-CREATE TABLE kv (key TEXT PRIMARY KEY, value ANY) STRICT;       -- user_pts、settings、created_at（本地库建立的时间）
+CREATE TABLE kv (key TEXT PRIMARY KEY, value ANY) STRICT;       -- user_pts、settings、created_at（本地库建立的时间）、device_id（本设备的 session.id）
 CREATE TABLE dialogs (… 与服务端 dialogs 同构，预览拆成列（top_text / top_count / top_videos / top_duration …），另存 peer_id；deleted 直接删行；草稿另存 drafts …);
 CREATE TABLE drafts (                          -- 草稿：先写本地，离开会话或页面转入后台时同步
   chat_id TEXT PRIMARY KEY, text TEXT, reply_to INTEGER,

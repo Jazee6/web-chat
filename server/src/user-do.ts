@@ -1385,7 +1385,7 @@ export class UserDO extends DurableObject<Env> {
     await this.announceDevices(selfId)
   }
 
-  /** IdP 通知退出、session 已从 D1 删除后调用：与移除设备相同 */
+  /** IdP 通知退出、session 已在 D1 作废后调用：与移除设备相同，设备断开后自己查明原因，保留本机数据 */
   async onSessionsEnded(selfId: string, deviceIds: string[]): Promise<void> {
     this.revoke(selfId, deviceIds)
   }
@@ -1396,7 +1396,7 @@ export class UserDO extends DurableObject<Env> {
   }
 
   /**
-   * session 已从 D1 删除后：记录移除时间、清除推送订阅（每台 1 行），断开这些设备的连接；
+   * session 已从 D1 删除或作废后：记录移除时间、清除推送订阅（每台 1 行），断开这些设备的连接；
    * 删掉它们的 KeyPackage，秘密聊天随之把它们移出组
    */
   private revoke(selfId: string, deviceIds: string[]) {

@@ -169,6 +169,7 @@ export class Secrets {
 
   private async publishKeys() {
     const r = await this.request('secrets.keys', {})
+    this.store.tx(() => this.store.setDeviceId(r.device_id))
     const local = this.store.secretKeys()
     const replace = local.length === 0 && (r.count > 0 || r.last_resort)
     const count = replace ? 0 : r.count

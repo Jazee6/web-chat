@@ -36,13 +36,20 @@ async function verifyLogoutToken(token: string, env: Env): Promise<LogoutClaims 
   }
 }
 
+/** 被 IdP 结束的 session 的 token 前缀。cookie 里的 token 带签名，不可能是它，所以这样的 session 再也用不了 */
+const ENDED = 'ended:'
+
 /**
  * 带 sid 时只结束那次 IdP 登录对应的设备，否则结束该用户的所有设备。
- * 后者只删通知签发之前登录的：重放的通知不会把之后重新登录的设备踢掉，所以不必记录 jti
+ * 后者只结束通知签发之前登录的：重放的通知不会把之后重新登录的设备踢掉，所以不必记录 jti。
+ *
+ * 不删除 session 的行，而是作废它：设备凭这一行得知自己是被 IdP 结束的，保留本机数据；
+ * 被移除的设备没有这一行，要清空（见 06 § 会话与设备）
  */
-async function deleteSessions(db: D1Database, { sub, sid, iat }: LogoutClaims) {
-  const where: string[] = []
-  const params: string[] = []
+async function endSessions(db: D1Database, { sub, sid, iat }: LogoutClaims) {
+  const now = new Date().toISOString()
+  const where = ['expiresAt > ?']
+  const params = [now, now]
   if (sub) {
     where.push('userId IN (SELECT userId FROM account WHERE providerId = ? AND accountId = ?)')
     params.push(PROVIDER_ID, sub)
@@ -55,7 +62,7 @@ async function deleteSessions(db: D1Database, { sub, sid, iat }: LogoutClaims) {
     params.push(new Date((iat + 1) * 1000).toISOString())
   }
   const { results } = await db
-    .prepare(`DELETE FROM session WHERE ${where.join(' AND ')} RETURNING id, userId`)
+    .prepare(`UPDATE session SET token = '${ENDED}' || id, expiresAt = ? WHERE ${where.join(' AND ')} RETURNING id, userId`)
     .bind(...params)
     .all<{ id: string; userId: string }>()
   return results
@@ -65,15 +72,26 @@ async function deleteSessions(db: D1Database, { sub, sid, iat }: LogoutClaims) {
  * OIDC Back-Channel Logout 1.0：用户在 IdP 退出或失去访问权限时，由 IdP 的服务端调用。
  * 不经过 better-auth 的实例：初始化它的 CPU 开销大（见 06 § Worker CPU 风险）
  */
-export const backchannelLogout = new Hono<{ Bindings: Env }>().post('/', async (c) => {
+export const backchannelLogout = new Hono<{ Bindings: Env }>().post('/backchannel-logout', async (c) => {
   c.header('Cache-Control', 'no-store')
   const { logout_token: token } = await c.req.parseBody()
   const claims = typeof token === 'string' ? await verifyLogoutToken(token, c.env) : null
   if (!claims) return c.json({ error: 'invalid_request' }, 400)
 
-  const devices = Map.groupBy(await deleteSessions(c.env.DIRECTORY, claims), (s) => s.userId)
+  const devices = Map.groupBy(await endSessions(c.env.DIRECTORY, claims), (s) => s.userId)
   for (const [userId, sessions] of devices) {
     await c.env.USER.getByName(userId).onSessionsEnded(userId, sessions.map((s) => s.id))
   }
   return c.body(null, 204)
+})
+
+/**
+ * 设备的 session 失效之后来问：是不是被 IdP 结束的。这时已经没有 cookie，凭 device_id 查询；
+ * 它不可猜测，回答也只有是或不是
+ */
+backchannelLogout.get('/ended-by-idp/:deviceId', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  const id = c.req.param('deviceId')
+  const row = await c.env.DIRECTORY.prepare('SELECT 1 FROM session WHERE id = ? AND token = ?').bind(id, ENDED + id).first()
+  return c.json({ ended: row !== null })
 })

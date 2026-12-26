@@ -113,7 +113,10 @@ sequenceDiagram
 - 退出登录时调用 `authClient.signOut()`。better-auth 1.7 会自动完成 OIDC RP 发起的登出：跳转到 IdP 的 `end_session_endpoint`，登出后再回到应用首页。如果只想退出本应用，可以设置 `disableProviderLogout: true`。
 - **IdP 通知退出**（OIDC Back-Channel Logout 1.0，`server/src/auth/backchannel-logout.ts`）：在 IdP 登记 `{BETTER_AUTH_URL}/api/auth/backchannel-logout` 后，用户在 IdP 退出、被封禁或失去访问权限时，IdP 的服务端把签名的登出令牌 POST 到这里。
   - 登录时把 ID Token 的 `sid` 记在 `session.idpSessionId`。令牌带 `sid` 时只结束对应的那台设备；只有 `sub` 时结束该用户在令牌签发之前登录的所有设备。加这一列之前登录的设备没有 `sid`，要重新登录后才能按 `sid` 找到。
-  - 处理与移除设备相同：删除 D1 的 session，`UserDO` 记录 `revoked_at` 并以 `4001` 断开，设备随后清空本地库，**包括只存在本机的秘密聊天历史**，与自己退出登录一致。
+  - 服务端的处理与移除设备相同，`UserDO` 记录 `revoked_at` 并以 `4001` 断开；只是 D1 的 session 行不删除，而是作废（过期，`token` 改成 `ended:{device_id}`，原来的 cookie 再也对不上）。
+  - **设备保留本机数据**，不像移除设备那样清空：在 IdP 退出不等于不要这台设备上的聊天，而秘密聊天的历史只存在本机，清掉就找不回来。设备的 session 失效后（收到 `4001`，或离线回来发现未登录），用 `GET /api/auth/ended-by-idp/{device_id}` 查询有没有那条作废的行：有就保留，没有（被移除、过期）就清空，问不到则稍后再问。之后显示"You were signed out"，由用户决定是否重新登录；换了账号登录时，先删掉上一个账号的数据。
+  - 重新登录后是一台新设备。对话凭本地的 `user_pts` 接着同步；秘密聊天忘掉旧设备的私钥与 MLS 状态，等成员把新设备加进来，旧纪元的密钥留着，之前的历史照样能看（`Store.setDeviceId`）。
+  - 作废的行与自然过期的 session 一样留在 D1；用户之后"移除所有其他设备"时一并删除，那台设备回来后就会清空。
   - 重放没有影响，所以不记录 `jti`：带 `sid` 的已经没有可删的，只有 `sub` 的不碰签发之后的登录。
 
 ## 会话与设备

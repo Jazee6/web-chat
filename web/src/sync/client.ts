@@ -28,6 +28,7 @@ let nextId = 1
 const pending = new Map<number, { message: CallMessage; resolve: (value: never) => void; reject: (e: Error) => void }>()
 const topicListeners = new Set<{ topics: Set<string>; notify: () => void }>()
 const wipedListeners = new Set<(reason?: 'revoked') => void>()
+const signedOutListeners = new Set<() => void>()
 const readyListeners = new Set<() => void>()
 const callListeners = new Set<(call: Call | null, tab: string | null) => void>()
 const signalListeners = new Set<(callId: string, data: string) => void>()
@@ -119,6 +120,9 @@ channel.onmessage = (e: MessageEvent<TabMessage | WorkerMessage>) => {
     case 'wiped':
       if (message.by !== tabId) for (const listener of wipedListeners) listener(message.reason)
       return
+    case 'signed_out':
+      for (const listener of signedOutListeners) listener()
+      return
   }
 }
 
@@ -190,6 +194,12 @@ export function onCallSignal(listener: (callId: string, data: string) => void): 
 export function onWiped(listener: (reason?: 'revoked') => void): () => void {
   wipedListeners.add(listener)
   return () => wipedListeners.delete(listener)
+}
+
+/** 被 IdP 结束了登录，本地库还在 */
+export function onSignedOut(listener: () => void): () => void {
+  signedOutListeners.add(listener)
+  return () => signedOutListeners.delete(listener)
 }
 
 let started = false
