@@ -3,7 +3,7 @@
 import { parseInviteCode } from '../protocol'
 
 /** 结尾的这些标点通常属于句子而不是链接 */
-const TRAILING = /[.,;:!?'"’”)\]}>]+$/
+const TRAILING = new Set('.,;:!?\'"’”)]}>')
 const LINK = /https?:\/\/[^\s<>"'`]+/gi
 
 function parse(raw: string): URL | null {
@@ -17,14 +17,15 @@ function parse(raw: string): URL | null {
 
 /** 去掉结尾的标点；括号在链接里配对时保留（例如维基百科的地址） */
 function trimTrailing(raw: string): string {
-  let s = raw
-  for (;;) {
-    const m = TRAILING.exec(s)
-    if (!m) return s
-    const last = s.at(-1)!
-    if (last === ')' && (s.match(/\(/g)?.length ?? 0) >= (s.match(/\)/g)?.length ?? 0)) return s
-    s = s.slice(0, -1)
+  // 从末尾往前扫一遍，括号只数一次：正文由别人发来，不能让构造的长串标点卡住渲染
+  const opens = raw.split('(').length - 1
+  let closes = raw.split(')').length - 1
+  let end = raw.length
+  while (end > 0 && TRAILING.has(raw[end - 1]!)) {
+    if (raw[end - 1] === ')' && opens >= closes--) break
+    end--
   }
+  return raw.slice(0, end)
 }
 
 /**

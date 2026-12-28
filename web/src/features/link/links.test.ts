@@ -40,6 +40,20 @@ describe('findLinks', () => {
     ])
   })
 
+  test('unbalanced and nested closing brackets', () => {
+    const only = (text: string) => findLinks(text).map((l) => text.slice(l.offset, l.offset + l.length))
+    expect(only('(https://a.com/x)')).toEqual(['https://a.com/x'])
+    expect(only('https://a.com/(x))).')).toEqual(['https://a.com/(x)'])
+    expect(only('https://a.com/(x).)')).toEqual(['https://a.com/(x)'])
+  })
+
+  test('long runs of punctuation take linear time', () => {
+    const text = `https://a${'!'.repeat(2000)}a${'!'.repeat(2000)}`
+    const start = performance.now()
+    expect(findLinks(text)).toHaveLength(1)
+    expect(performance.now() - start).toBeLessThan(100)
+  })
+
   test('ignores text without a scheme', () => {
     expect(findLinks('example.com and www.example.com')).toEqual([])
   })
