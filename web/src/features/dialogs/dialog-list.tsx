@@ -4,6 +4,7 @@ import { Link, useParams } from '@tanstack/react-router'
 import { BellIcon, BellOffIcon, LockIcon, LogOutIcon, MessageCircleIcon, PinIcon, PinOffIcon, Trash2Icon } from 'lucide-react'
 import type { ServiceAction } from 'shared/protocol'
 
+import { SwipeRow } from '@/components/swipe-row'
 import { Badge } from '@/components/ui/badge'
 import {
   ContextMenu,
@@ -193,60 +194,64 @@ function UnreadBadges({ row, unread }: { row: DialogRow; unread: number }) {
 }
 
 /** 对话的右键（触屏长按）菜单：置顶、静音，只读对话与秘密聊天还可以删除 */
-function DialogMenu({ row, trigger }: { row: DialogRow; trigger: ReactElement }) {
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const deletable = row.status === 'left' || row.kind === 'secret'
+function DialogMenu({ row, trigger, onDelete }: { row: DialogRow; trigger: ReactElement; onDelete: () => void }) {
   return (
-    <>
-      <ContextMenu>
-        <ContextMenuTrigger render={trigger} />
-        <ContextMenuContent>
-          <ContextMenuItem onClick={() => void setPinned(row.chat_id, row.pinned !== 1)}>
-            {row.pinned === 1 ? <PinOffIcon /> : <PinIcon />}
-            {row.pinned === 1 ? 'Unpin' : 'Pin'}
+    <ContextMenu>
+      <ContextMenuTrigger render={trigger} />
+      <ContextMenuContent>
+        <ContextMenuItem onClick={() => void setPinned(row.chat_id, row.pinned !== 1)}>
+          {row.pinned === 1 ? <PinOffIcon /> : <PinIcon />}
+          {row.pinned === 1 ? 'Unpin' : 'Pin'}
+        </ContextMenuItem>
+        {row.muted === 1 ? (
+          <ContextMenuItem onClick={() => void setMuted(row.chat_id, 0)}>
+            <BellIcon />
+            Unmute
           </ContextMenuItem>
-          {row.muted === 1 ? (
-            <ContextMenuItem onClick={() => void setMuted(row.chat_id, 0)}>
-              <BellIcon />
-              Unmute
+        ) : (
+          <ContextMenuSub>
+            <ContextMenuSubTrigger>
+              <BellOffIcon />
+              Mute
+            </ContextMenuSubTrigger>
+            <ContextMenuSubContent>
+              {MUTE_OPTIONS.map((option) => (
+                <ContextMenuItem key={option.label} onClick={() => void setMuted(row.chat_id, option.ms)}>
+                  {option.label}
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+        )}
+        {isDeletable(row) && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem variant="destructive" onClick={onDelete}>
+              <Trash2Icon />
+              Delete chat
             </ContextMenuItem>
-          ) : (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>
-                <BellOffIcon />
-                Mute
-              </ContextMenuSubTrigger>
-              <ContextMenuSubContent>
-                {MUTE_OPTIONS.map((option) => (
-                  <ContextMenuItem key={option.label} onClick={() => void setMuted(row.chat_id, option.ms)}>
-                    {option.label}
-                  </ContextMenuItem>
-                ))}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          )}
-          {deletable && (
-            <>
-              <ContextMenuSeparator />
-              <ContextMenuItem variant="destructive" onClick={() => setConfirmDelete(true)}>
-                <Trash2Icon />
-                Delete chat
-              </ContextMenuItem>
-            </>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-      {deletable && (
-        <DeleteDialogAlert
-          chatId={row.chat_id}
-          title={row.name ?? 'this chat'}
-          secret={row.kind === 'secret'}
-          open={confirmDelete}
-          onOpenChange={setConfirmDelete}
-        />
-      )}
-    </>
+          </>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
   )
+}
+
+/** 只读对话与秘密聊天可以从列表里删除，先确认 */
+const isDeletable = (row: DialogRow) => row.status === 'left' || row.kind === 'secret'
+
+function useDeleteDialog(row: DialogRow) {
+  const [open, setOpen] = useState(false)
+  const alert = isDeletable(row) && (
+    <DeleteDialogAlert
+      chatId={row.chat_id}
+      title={row.name ?? 'this chat'}
+      secret={row.kind === 'secret'}
+      open={open}
+      onOpenChange={setOpen}
+    />
+  )
+  return [alert, () => setOpen(true)] as const
 }
 
 /** 对话列表中的一行：大头像、名字与时间、两行预览 */
@@ -254,49 +259,71 @@ export function DialogItem({ row }: { row: DialogRow }) {
   const preview = usePreview(row)
   const unread = useUnread(row)
   const link = useDialogLink(row)
+  const [deleteAlert, confirmDelete] = useDeleteDialog(row)
+  const pinned = row.pinned === 1
+  const muted = row.muted === 1
   return (
     <SidebarMenuItem>
-      <DialogMenu
-        row={row}
-        trigger={
-          <SidebarMenuButton size="xl" {...link}>
-            <UserAvatar name={row.name} image={row.image} size="row" />
-            <div className="grid min-w-0 flex-1 grid-cols-1">
-              <div className="flex items-baseline justify-between gap-2">
-                {/* 基线取自名字：图标没有文字基线，排在最前面时这一行会比别的行低 */}
-                <span className="flex min-w-0 items-baseline gap-1">
-                  {row.kind === 'secret' && <LockIcon className="size-3.5 shrink-0 self-center text-primary" aria-label="Secret chat" />}
-                  <span className="truncate font-semibold">{row.name ?? ' '}</span>
-                  {row.muted === 1 && <BellOffIcon className="size-3.5 shrink-0 self-center text-muted-foreground" aria-label="Muted" />}
-                </span>
-                {row.top_date !== null && (
-                  <span className="shrink-0 text-sm font-normal text-muted-foreground md:text-xs">{formatDialogDate(row.top_date)}</span>
-                )}
-              </div>
-              {/* 总是两行高：预览只有一行时，名字也在同一位置 */}
-              <div className="flex justify-between gap-2 text-sm/5 font-normal text-muted-foreground md:text-xs/4">
-                <span className="line-clamp-2 h-[2lh] min-w-0 wrap-anywhere">
-                  {row.draft !== null && !link.isActive ? (
-                    <>
-                      <span className="text-destructive">Draft:</span> {row.draft}
-                    </>
-                  ) : (
-                    preview
+      <SwipeRow
+        leading={{
+          label: pinned ? 'Unpin' : 'Pin',
+          icon: pinned ? <PinOffIcon /> : <PinIcon />,
+          onSelect: () => void setPinned(row.chat_id, !pinned),
+        }}
+        trailing={[
+          // 滑动静音没有时长可选，一直静音；要选时长用长按菜单
+          {
+            label: muted ? 'Unmute' : 'Mute',
+            icon: muted ? <BellIcon /> : <BellOffIcon />,
+            onSelect: () => void setMuted(row.chat_id, muted ? 0 : null),
+          },
+          ...(isDeletable(row) ? [{ label: 'Delete chat', icon: <Trash2Icon />, onSelect: confirmDelete, destructive: true }] : []),
+        ]}
+      >
+        <DialogMenu
+          row={row}
+          onDelete={confirmDelete}
+          trigger={
+            <SidebarMenuButton size="xl" {...link}>
+              <UserAvatar name={row.name} image={row.image} size="row" />
+              <div className="grid min-w-0 flex-1 grid-cols-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  {/* 基线取自名字：图标没有文字基线，排在最前面时这一行会比别的行低 */}
+                  <span className="flex min-w-0 items-baseline gap-1">
+                    {row.kind === 'secret' && <LockIcon className="size-3.5 shrink-0 self-center text-primary" aria-label="Secret chat" />}
+                    <span className="truncate font-semibold">{row.name ?? ' '}</span>
+                    {row.muted === 1 && <BellOffIcon className="size-3.5 shrink-0 self-center text-muted-foreground" aria-label="Muted" />}
+                  </span>
+                  {row.top_date !== null && (
+                    <span className="shrink-0 text-sm font-normal text-muted-foreground md:text-xs">{formatDialogDate(row.top_date)}</span>
                   )}
-                </span>
-                <span className="flex h-5 shrink-0 items-center">
-                  {unread > 0 ? (
-                    <UnreadBadges row={row} unread={unread} />
-                  ) : (
-                    // 列表里置顶的都在上面的网格里，这里只在搜索结果里出现
-                    row.pinned === 1 && <PinIcon className="size-3.5 text-muted-foreground" aria-label="Pinned" />
-                  )}
-                </span>
+                </div>
+                {/* 总是两行高：预览只有一行时，名字也在同一位置 */}
+                <div className="flex justify-between gap-2 text-sm/5 font-normal text-muted-foreground md:text-xs/4">
+                  <span className="line-clamp-2 h-[2lh] min-w-0 wrap-anywhere">
+                    {row.draft !== null && !link.isActive ? (
+                      <>
+                        <span className="text-destructive">Draft:</span> {row.draft}
+                      </>
+                    ) : (
+                      preview
+                    )}
+                  </span>
+                  <span className="flex h-5 shrink-0 items-center">
+                    {unread > 0 ? (
+                      <UnreadBadges row={row} unread={unread} />
+                    ) : (
+                      // 列表里置顶的都在上面的网格里，这里只在搜索结果里出现
+                      row.pinned === 1 && <PinIcon className="size-3.5 text-muted-foreground" aria-label="Pinned" />
+                    )}
+                  </span>
+                </div>
               </div>
-            </div>
-          </SidebarMenuButton>
-        }
-      />
+            </SidebarMenuButton>
+          }
+        />
+      </SwipeRow>
+      {deleteAlert}
     </SidebarMenuItem>
   )
 }
@@ -306,12 +333,14 @@ function PinnedItem({ row }: { row: DialogRow }) {
   const preview = usePreview(row)
   const unread = useUnread(row)
   const link = useDialogLink(row)
+  const [deleteAlert, confirmDelete] = useDeleteDialog(row)
   const StateIcon = row.status === 'left' ? LogOutIcon : row.kind === 'secret' ? LockIcon : row.muted === 1 ? BellOffIcon : null
   const state = row.status === 'left' ? 'Read-only' : row.kind === 'secret' ? 'Secret chat' : 'Muted'
   return (
     <li className="relative min-w-0">
       <DialogMenu
         row={row}
+        onDelete={confirmDelete}
         trigger={
           <SidebarMenuButton size="tile" {...link}>
             <span className="relative">
@@ -337,6 +366,7 @@ function PinnedItem({ row }: { row: DialogRow }) {
           </SidebarMenuButton>
         }
       />
+      {deleteAlert}
     </li>
   )
 }

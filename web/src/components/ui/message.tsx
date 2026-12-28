@@ -36,7 +36,10 @@ function MessageContent({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="message-content"
-      className={cn('flex w-full min-w-0 flex-col gap-2.5 wrap-break-word group-data-[align=end]/message:*:data-slot:self-end', className)}
+      className={cn(
+        'flex w-full min-w-0 flex-col gap-2.5 wrap-break-word group-data-[align=end]/message:*:data-slot:self-end in-data-peek:group-data-[align=end]/message:translate-x-(--peek) in-data-[peek=release]:transition-transform in-data-[peek=release]:duration-standard',
+        className,
+      )}
       {...props}
     />
   )
@@ -48,6 +51,24 @@ function MessageHeader({ className, ...props }: React.ComponentProps<'div'>) {
       data-slot="message-header"
       className={cn(
         '-mb-1.5 flex max-w-full min-w-0 items-center px-3.5 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+/**
+ * 消息的时刻。有鼠标时悬停这条消息才出现，在气泡对侧的空白处；触屏上藏在右缘外，
+ * 左拖列表时随 --peek 移进来（祖先带 data-peek，见 message-gestures.tsx）
+ */
+function MessageTime({ className, ...props }: React.ComponentProps<'span'>) {
+  return (
+    <span
+      data-slot="message-time"
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute end-0 bottom-2 text-xs text-muted-foreground tabular-nums pointer-coarse:invisible pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover/message:opacity-100 pointer-fine:group-data-[align=end]/message:start-0 pointer-fine:group-data-[align=end]/message:end-auto in-data-peek:visible! in-data-peek:start-auto! in-data-peek:end-0! in-data-peek:translate-x-[calc(100%+0.75rem+var(--peek))] in-data-peek:opacity-100! in-data-[peek=release]:transition-transform in-data-[peek=release]:duration-standard',
         className,
       )}
       {...props}
@@ -107,4 +128,4 @@ function MessageFooter({
   return <div data-slot="message-footer" data-variant={variant} className={cn(messageFooterVariants({ variant }), className)} {...props} />
 }
 
-export { MessageGroup, Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageQuote }
+export { MessageGroup, Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageQuote, MessageTime }

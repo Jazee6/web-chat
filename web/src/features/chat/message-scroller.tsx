@@ -75,7 +75,8 @@ function MessageScrollerViewport({ className, ref, ...props }: ComponentProps<'d
       onScroll={() => controller.onScroll()}
       onWheel={() => controller.onUserScroll()}
       onTouchMove={() => controller.onUserScroll(true)}
-      onTouchStart={() => controller.onTouchStart()}
+      // 捕获阶段：气泡的长按菜单会拦下 touchstart 的冒泡
+      onTouchStartCapture={() => controller.onTouchStart()}
       onTouchEnd={() => controller.onTouchEnd()}
       onTouchCancel={() => controller.onTouchEnd()}
       onKeyDown={(e) => SCROLL_KEYS.has(e.key) && controller.onUserScroll()}
@@ -83,7 +84,7 @@ function MessageScrollerViewport({ className, ref, ...props }: ComponentProps<'d
       onPointerDown={(e) => e.target === e.currentTarget && controller.onUserScroll(e.pointerType === 'touch')}
       // 视口由自己保持，关掉浏览器的滚动锚定，免得两套机制叠加
       className={cn(
-        'size-full min-h-0 min-w-0 edge-fade scrollbar-thin [--fade-bottom:var(--chat-footer)] [--fade-top:4.5rem] scrollbar-gutter-both overflow-y-auto overscroll-contain contain-content [overflow-anchor:none]',
+        'size-full min-h-0 min-w-0 edge-fade scrollbar-thin [--fade-bottom:var(--chat-footer)] [--fade-top:4.5rem] scrollbar-gutter-both touch-pan-y touch-pinch-zoom overflow-x-hidden overflow-y-auto overscroll-contain contain-content [overflow-anchor:none]',
         className,
       )}
       {...props}
@@ -141,12 +142,15 @@ function MessageScrollerItem({
   variant = 'default',
   spacing = 'apart',
   transient = false,
+  sendId,
   className,
   ...props
 }: ComponentProps<'div'> & {
   messageId: string
   /** 接在末尾的临时项（正在输入），不是消息：它在时新消息插在它前面，照样算作追加 */
   transient?: boolean
+  /** 自己的消息的 random_id：刚从输入框发出的，追加时从输入框飞到位，而不是淡入上移 */
+  sendId?: number
 } & VariantProps<typeof messageScrollerItemVariants>) {
   const controller = useController()
   const self = useRef<HTMLDivElement>(null)
@@ -167,6 +171,7 @@ function MessageScrollerItem({
       data-message-id={messageId}
       data-variant={variant}
       data-transient={transient || undefined}
+      data-send-id={sendId}
       // 入场动画只播一次：内容可见性切换时不再重播
       onAnimationEnd={(e) => e.target === e.currentTarget && e.currentTarget.removeAttribute('data-entering')}
       className={cn(messageScrollerItemVariants({ variant, spacing }), className)}

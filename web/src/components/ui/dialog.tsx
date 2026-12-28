@@ -24,12 +24,13 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 }
 
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
+function DialogOverlay({ className, blur = false, ...props }: DialogPrimitive.Backdrop.Props & { blur?: boolean }) {
   return (
     <DialogPrimitive.Backdrop
       data-slot="dialog-overlay"
+      data-blur={blur || undefined}
       className={cn(
-        'fixed inset-0 isolate z-50 bg-overlay duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
+        'fixed inset-0 isolate z-50 bg-overlay duration-100 supports-backdrop-filter:backdrop-blur-xs data-blur:bg-background/50 data-blur:duration-standard data-blur:supports-backdrop-filter:backdrop-blur-xl data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
         className,
       )}
       {...props}
@@ -47,6 +48,9 @@ const dialogContentVariants = cva(
         sidebar: 'overflow-hidden p-0 md:max-h-[500px] md:max-w-[700px] lg:max-w-[800px]',
         // 搜索类对话框（与 CommandDialog 相同）：内容是一整块 Command，靠上摆放
         command: 'top-1/3 translate-y-0 overflow-hidden p-0 sm:max-w-md',
+        // 长按抬起的消息：铺满视口、没有底，只有后面的页面虚化；里面的东西自己摆放、自己进场
+        focus:
+          'inset-0 top-0 left-0 block h-dvh w-screen max-w-none translate-x-0 translate-y-0 rounded-none bg-transparent ring-0 duration-standard data-open:animate-none data-closed:zoom-out-100',
         // 全屏图片查看器：铺满视口、黑底（浅色主题里也按深色显示），关闭按钮等控件由内容自己摆放；
         // 进出场由调用方用 View Transition 播放，不用自带的淡入缩放；手势（滑动、捏合）都由内容自己处理
         viewer:
@@ -71,7 +75,7 @@ function DialogContent({
   }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay blur={variant === 'focus'} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         data-variant={variant}

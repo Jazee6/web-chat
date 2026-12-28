@@ -1,6 +1,8 @@
 // 消息区滚动容器的状态与控制（组件见 message-scroller.tsx）
 import { createContext, use, useSyncExternalStore } from 'react'
 
+import { flyFromComposer } from './item-motion'
+
 /** 离底部不超过这个距离就算贴底 */
 const EDGE = 8
 /** 滑到底部用的临界阻尼弹簧的角频率（1/s）：越大越快，短距离约 0.4s 停稳 */
@@ -202,7 +204,7 @@ export class ScrollController {
     this.markTail()
     // 只有停在底部时看得到新消息；发件箱换成已发送的消息时旧的末条已经移除，不算追加
     const animate = this.follow && this.stick && appended.length > 0
-    if (animate) for (const el of appended) el.setAttribute('data-entering', '')
+    if (animate) for (const el of appended) if (!flyFromComposer(el)) el.setAttribute('data-entering', '')
     this.settle(animate ? 'smooth' : undefined)
   }
 

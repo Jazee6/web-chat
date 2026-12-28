@@ -22,6 +22,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { useMe } from '@/features/auth/me'
 import type { ComposeTarget } from '@/features/chat/compose'
+import { markSent } from '@/features/chat/item-motion'
 import { opErrorMessage } from '@/features/groups/errors'
 import { takePendingShare } from '@/features/share/pending'
 import { useUsers } from '@/hooks/use-users'
@@ -36,6 +37,7 @@ import { useLinkPreview } from '@/features/link/use-link-preview'
 import { pause as pausePlayer } from '@/features/voice/player'
 import { RecordBar } from '@/features/voice/record-bar'
 import { RecordError, recordingSupported, useRecorder, type VoiceTake } from '@/features/voice/recorder'
+import type { Ops } from '@/sync/bridge'
 import { randomId } from '@/sync/logic'
 import { AttachmentTray } from './attachment-tray'
 import { composeMessages, useAttachments, type AttachAs } from './attachments'
@@ -81,6 +83,12 @@ type DraftRow = {
   reply_kind: string | null
   reply_text: string | null
   reply_media: string | null
+}
+
+/** 从输入框发出：消息出现在列表里时从这里飞过去 */
+function post(args: Ops['send']['args']) {
+  markSent(args.messages)
+  return call('send', args)
 }
 
 /**
@@ -131,7 +139,7 @@ export function Composer({
     if (!take) return
     // 录音期间仍可能从菜单里选了编辑：只有回复目标才带上
     const replyTo = target?.mode === 'reply' ? target.seq : undefined
-    call('send', { chatId, replyTo, messages: [{ randomId: randomId(), media: [take] }] }).catch((e: unknown) =>
+    post({ chatId, replyTo, messages: [{ randomId: randomId(), media: [take] }] }).catch((e: unknown) =>
       toast.add({ type: 'error', title: "Couldn't send the voice message", description: opErrorMessage(e, 'Try again.') }),
     )
     onCancel()
@@ -140,7 +148,7 @@ export function Composer({
     setStickersOpen(false)
     // 编辑时菜单里没有贴纸，这里只会是回复
     const replyTo = target?.mode === 'reply' ? target.seq : undefined
-    call('send', { chatId, replyTo, messages: [{ randomId: randomId(), sticker }] }).catch((e: unknown) =>
+    post({ chatId, replyTo, messages: [{ randomId: randomId(), sticker }] }).catch((e: unknown) =>
       toast.add({ type: 'error', title: "Couldn't send the sticker", description: opErrorMessage(e, 'Try again.') }),
     )
     if (target) onCancel()
@@ -354,7 +362,7 @@ export function Composer({
     }
     const entities = findMentions(trimmed, picked)
     const sent = { text, picked, items: attachments.take(), reply: target }
-    call('send', { chatId, replyTo: target?.seq, messages: composeMessages(sent.items, trimmed, entities, link.outgoing) }).then(
+    post({ chatId, replyTo: target?.seq, messages: composeMessages(sent.items, trimmed, entities, link.outgoing) }).then(
       () => attachments.discard(sent.items),
       (e: unknown) => {
         toast.add({ type: 'error', title: "Couldn't send the message", description: opErrorMessage(e, 'Try again.') })
@@ -450,7 +458,7 @@ export function Composer({
       ) : (
         <div className="flex shrink-0 items-end gap-2">
           {attach}
-          <InputGroup ref={groupRef} variant="composer" className="flex-1">
+          <InputGroup ref={groupRef} data-composer-input="" variant="composer" className="flex-1">
             {block && (
               <InputGroupAddon align="block-start" className="flex-col items-stretch">
                 {target && <TargetBar target={target} onCancel={onCancel} />}

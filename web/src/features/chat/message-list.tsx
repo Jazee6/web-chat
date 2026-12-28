@@ -1,4 +1,15 @@
-import { Suspense, cloneElement, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import {
+  Fragment,
+  Suspense,
+  cloneElement,
+  lazy,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from 'react'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowDownIcon,
@@ -58,8 +69,9 @@ import {
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ButtonGroup } from '@/components/ui/button-group'
 import { Marker, MarkerContent } from '@/components/ui/marker'
+import { Popover, PopoverContent } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
-import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageQuote } from '@/components/ui/message'
+import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageQuote, MessageTime } from '@/components/ui/message'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
@@ -67,6 +79,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { UserAvatar } from '@/components/user-avatar'
 import { useMe } from '@/features/auth/me'
 import { opErrorMessage } from '@/features/groups/errors'
+import { useOpened } from '@/hooks/use-opened'
 import { usePageVisible } from '@/hooks/use-page-visible'
 import { useUsers, type UserInfo } from '@/hooks/use-users'
 import { copyImage } from '@/features/media/copy-image'
@@ -75,6 +88,7 @@ import { useSealedUrls } from '@/features/secret/sealed-media'
 import { PendingMedia, SentMedia } from '@/features/media/message-media'
 import { addStickerFromImage, addStickerFromMessage } from '@/features/stickers/add'
 import { isJumboEmoji } from '@/lib/emoji'
+import { haptic } from '@/lib/haptics'
 import { cn } from '@/lib/utils'
 import { PendingVoice, VoiceMessage } from '@/features/voice/voice-message'
 import type { OutboxMedia, OutboxVoice } from '@/sync/store'
@@ -96,9 +110,11 @@ import {
   MessageScrollerViewport,
 } from './message-scroller'
 import { useController, useMessageScroller, useMessageScrollerVisibility } from './message-scroller-controller'
+import { MessageFocus, ReactionBar, type MessageAction } from './message-focus'
+import { MessageGestures } from './message-gestures'
 import { groupEdges } from './message-groups'
 import { WINDOW_STEP, latestWindow, reachesLatest, windowAround } from './message-window'
-import { fadeMotion, popMotion } from './item-motion'
+import { fadeMotion, launchReaction, reactionMotion } from './item-motion'
 import { HEADER_HEIGHT, PINNED_BAR_HEIGHT } from './layout'
 import { setFollowing, stopFollowing, useFollowingChat } from './following'
 import { MessageText } from './message-text'
@@ -194,6 +210,19 @@ async function loadUntil(chatId: string, seq: number) {
 type Delivery = 'pending' | 'sent' | 'read' | null
 
 const DELIVERY_TEXT = { pending: 'Sending…', sent: 'Sent', read: 'Read' } as const
+
+/** 回复一条已发送的消息时，输入栏的目标 */
+const replyTarget = (row: MessageRow): ComposeTarget => ({
+  mode: 'reply',
+  seq: row.seq!,
+  senderId: row.sender_id!,
+  text: row.media ? describeMediaJson(row.media) : (row.text ?? ''),
+})
+
+/** 两次点击间隔不超过这么久（ms）算双击 */
+const DOUBLE_TAP_MS = 350
+/** 点在这些上面时有自己的用处，不算双击气泡 */
+const TAP_TARGETS = 'a, button, input, [data-photo], [data-slot="slider"]'
 
 const rowKey = (row: MessageRow) => (row.seq !== null ? `m${row.seq}` : `o${row.random_id}`)
 /**
@@ -509,6 +538,10 @@ export function MessageList({
   }
 
   const senderOf = (row: MessageRow) => row.sender_id ?? me.id
+  const replyTo = (key: string) => {
+    const row = shown.find((r) => rowKey(r) === key)
+    if (row) onCompose?.(replyTarget(row))
+  }
   // 不在每条消息上显示时间：按时间分段，段首显示日期与时刻
   const timed = shown.map((row, i) => {
     const prev = shown[i - 1]
@@ -538,6 +571,7 @@ export function MessageList({
         <ReportRead chatId={chatId} lastRead={read?.last_read_seq ?? 0} topSeq={read?.top_seq ?? 0} />
         <ReportFollowing chatId={chatId} active={!anchored} />
         <ReportSettled onChange={setSettled} />
+        <MessageGestures onReply={replyTo} />
         {/* 键盘停在下面的消息列表上（见 navigateMessages），视口本身不再单独占一个 Tab 停留点；
             方向键移到的消息要露在浮着的标题栏与置顶条下面 */}
         <MessageScrollerViewport
@@ -565,6 +599,7 @@ export function MessageList({
                   messageId={key}
                   variant={key === highlightKey ? 'highlighted' : 'default'}
                   spacing={groupStart ? 'apart' : 'joined'}
+                  sendId={mine ? (row.random_id ?? undefined) : undefined}
                 >
                   {row.seq !== null && row.seq === sealed?.first_readable && (
                     <Marker variant="center" className="my-1">
@@ -832,6 +867,13 @@ function ChatMessage({
   // 菜单打开时选中的文字（选区碰到这条消息才算，可以跨多条）：复制的就是它
   const [selection, setSelection] = useState('')
   const bubbleRef = useRef<HTMLDivElement>(null)
+  // 触屏上长按、双击时抬起的气泡
+  const [focused, setFocused] = useState<HTMLElement | null>(null)
+  // 桌面端双击时旁边的回应栏
+  const [quickOpen, setQuickOpen] = useState(false)
+  const quickOpened = useOpened(quickOpen)
+  const touch = useRef(false)
+  const lastTap = useRef(0)
   const isText = row.kind === 'text'
   // 纯链接消息带卡片时显示卡片而不是正文；卡片自己有底色，不再套气泡
   const card = isText && row.preview !== null && linkOnly(row.text ?? '') !== null
@@ -848,7 +890,6 @@ function ChatMessage({
   // 加入我的贴纸：已发送的、不在秘密聊天里的图片（按下的那张）与贴纸消息
   const canSave = seq !== null && !secret
   const sticker = media?.[0]?.type === 'sticker'
-  const summary = row.media ? describeMediaJson(row.media) : (row.text ?? '')
   const fwdFrom = row.fwd_from ? (JSON.parse(row.fwd_from) as ForwardFrom) : null
   // 转发来的消息不能编辑
   const canEdit = isText && mine && fwdFrom === null && onCompose !== undefined && seq !== null && openedAt - row.date < EDIT_WINDOW_MS
@@ -887,6 +928,55 @@ function ChatMessage({
     navigator.clipboard.writeText(selection || (row.text ?? '')).catch(() => toast.add({ type: 'error', title: "Couldn't copy text" }))
   const copyPhoto = (url: string) => copyImage(url).catch(() => toast.add({ type: 'error', title: "Couldn't copy the photo" }))
 
+  // 右键菜单（桌面端）与抬起消息后的菜单（触屏）里的操作
+  const actions: MessageAction[] = [
+    onCompose && seq !== null && { label: 'Reply', icon: <ReplyIcon />, onSelect: () => onCompose(replyTarget(row)) },
+    canForward && { label: 'Forward', icon: <ForwardIcon />, onSelect: () => setForwarding(true) },
+    (isText || selection) && {
+      label: selection ? 'Copy selection' : 'Copy text',
+      icon: <CopyIcon />,
+      onSelect: () => void copy(),
+    },
+    album && photo && { label: 'Copy photo', icon: <CopyIcon />, onSelect: () => void copyPhoto(photo) },
+    canSave &&
+      ((album && photo) || sticker) && {
+        label: 'Add to stickers',
+        icon: <StickerIcon />,
+        onSelect: () => void (sticker ? addStickerFromMessage(chatId, seq) : addStickerFromImage(photo!)),
+      },
+    pinnable &&
+      (row.pinned_at === null
+        ? { label: 'Pin', icon: <PinIcon />, onSelect: togglePin }
+        : { label: 'Unpin', icon: <PinOffIcon />, onSelect: togglePin }),
+    canEdit && {
+      label: 'Edit',
+      icon: <PencilIcon />,
+      onSelect: () => onCompose({ mode: 'edit', seq, senderId: me.id, text: row.text ?? '', entities: entities ?? undefined }),
+    },
+    canRecall && { label: 'Recall', icon: <Undo2Icon />, onSelect: () => setConfirmRecall(true), destructive: true },
+  ].filter((action) => !!action)
+
+  /** 菜单打开前：记下时刻与选中的文字 */
+  const prepare = () => {
+    setOpenedAt(Date.now())
+    const sel = window.getSelection()
+    const selected = sel && !sel.isCollapsed && bubbleRef.current && sel.containsNode(bubbleRef.current, true)
+    setSelection(selected ? sel.toString() : '')
+  }
+
+  const doubleTap = (e: React.MouseEvent) => {
+    if (!canReact || (e.target as Element).closest(TAP_TARGETS)) return
+    const again = e.timeStamp - lastTap.current < DOUBLE_TAP_MS
+    lastTap.current = again ? 0 : e.timeStamp
+    if (!again) return
+    if (touch.current) {
+      prepare()
+      setFocused(bubbleRef.current)
+    } else {
+      setQuickOpen(true)
+    }
+  }
+
   const recall = async () => {
     setRecalling(true)
     try {
@@ -900,7 +990,7 @@ function ChatMessage({
   }
 
   return (
-    <Message ref={fadeMotion} align={mine ? 'end' : 'start'}>
+    <Message ref={fadeMotion} align={mine ? 'end' : 'start'} data-replyable={(onCompose !== undefined && seq !== null) || undefined}>
       {/* 群组里，别人的消息左侧留出头像的位置，头像在消息组的最后一条旁边 */}
       {isGroup && !mine && <MessageAvatar>{groupEnd && <SenderAvatar userId={row.sender_id!} user={sender} />}</MessageAvatar>}
       <MessageContent>
@@ -908,12 +998,14 @@ function ChatMessage({
         {isGroup && !mine && groupStart && sender && <MessageHeader aria-hidden>{sender.name}</MessageHeader>}
         {row.reply_to !== null && <ReplyQuote row={row} meId={me.id} users={users} onClick={onJumpToReply} />}
         <ContextMenu
-          onOpenChange={(open) => {
+          onOpenChange={(open, details) => {
             if (!open) return
-            setOpenedAt(Date.now())
-            const sel = window.getSelection()
-            const selected = sel && !sel.isCollapsed && bubbleRef.current && sel.containsNode(bubbleRef.current, true)
-            setSelection(selected ? sel.toString() : '')
+            prepare()
+            if (!touch.current) return
+            // 触屏上长按：不弹菜单，抬起这条消息
+            details.cancel()
+            haptic()
+            setFocused(bubbleRef.current)
           }}
         >
           <ContextMenuTrigger
@@ -931,8 +1023,13 @@ function ChatMessage({
                 reactions={reactions !== null}
               />
             }
-            className="select-text"
-            onPointerDown={(e) => setPhoto((e.target as Element).closest<HTMLElement>('[data-photo]')?.dataset.photo ?? null)}
+            // 触屏上长按是抬起消息，不选文字；复制就是整条
+            className="pointer-fine:select-text"
+            onPointerDown={(e) => {
+              touch.current = e.pointerType === 'touch'
+              setPhoto((e.target as Element).closest<HTMLElement>('[data-photo]')?.dataset.photo ?? null)
+            }}
+            onClick={doubleTap}
           >
             {/* 自己发的没有气泡的消息（连同转发来源）贴在右边，宽度不同时右边对齐 */}
             <BubbleContent className={cn(mine && ghost && 'flex flex-col items-end')}>
@@ -977,7 +1074,15 @@ function ChatMessage({
               <>
                 <ContextMenuGroup layout="row">
                   {REACTIONS.map((e) => (
-                    <ContextMenuItem key={e} size="icon" aria-label={`React with ${e}`} onClick={() => void react(e)}>
+                    <ContextMenuItem
+                      key={e}
+                      size="icon"
+                      aria-label={`React with ${e}`}
+                      onClick={(event) => {
+                        launchReaction(e, event.currentTarget)
+                        void react(e)
+                      }}
+                    >
                       {e}
                     </ContextMenuItem>
                   ))}
@@ -985,61 +1090,40 @@ function ChatMessage({
                 <ContextMenuSeparator />
               </>
             )}
-            {onCompose && seq !== null && (
-              <ContextMenuItem onClick={() => onCompose({ mode: 'reply', seq, senderId: row.sender_id!, text: summary })}>
-                <ReplyIcon />
-                Reply
-              </ContextMenuItem>
-            )}
-            {canForward && (
-              <ContextMenuItem onClick={() => setForwarding(true)}>
-                <ForwardIcon />
-                Forward
-              </ContextMenuItem>
-            )}
-            {(isText || selection) && (
-              <ContextMenuItem onClick={() => void copy()}>
-                <CopyIcon />
-                {selection ? 'Copy selection' : 'Copy text'}
-              </ContextMenuItem>
-            )}
-            {album && photo && (
-              <ContextMenuItem onClick={() => void copyPhoto(photo)}>
-                <CopyIcon />
-                Copy photo
-              </ContextMenuItem>
-            )}
-            {canSave && ((album && photo) || sticker) && (
-              <ContextMenuItem onClick={() => void (sticker ? addStickerFromMessage(chatId, seq) : addStickerFromImage(photo!))}>
-                <StickerIcon />
-                Add to stickers
-              </ContextMenuItem>
-            )}
-            {pinnable && (
-              <ContextMenuItem onClick={togglePin}>
-                {row.pinned_at === null ? <PinIcon /> : <PinOffIcon />}
-                {row.pinned_at === null ? 'Pin' : 'Unpin'}
-              </ContextMenuItem>
-            )}
-            {canEdit && (
-              <ContextMenuItem
-                onClick={() => onCompose({ mode: 'edit', seq, senderId: me.id, text: row.text ?? '', entities: entities ?? undefined })}
-              >
-                <PencilIcon />
-                Edit
-              </ContextMenuItem>
-            )}
-            {canRecall && (
-              <>
-                <ContextMenuSeparator />
-                <ContextMenuItem variant="destructive" onClick={() => setConfirmRecall(true)}>
-                  <Undo2Icon />
-                  Recall
+            {actions.map((action) => (
+              <Fragment key={action.label}>
+                {action.destructive && <ContextMenuSeparator />}
+                <ContextMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.onSelect}>
+                  {action.icon}
+                  {action.label}
                 </ContextMenuItem>
-              </>
-            )}
+              </Fragment>
+            ))}
           </ContextMenuContent>
         </ContextMenu>
+        {focused && (
+          <MessageFocus
+            source={focused}
+            mine={mine}
+            actions={actions}
+            reaction={myReaction}
+            onReact={canReact ? (e) => void react(e) : undefined}
+            onClosed={() => setFocused(null)}
+          />
+        )}
+        {canReact && quickOpened && (
+          <Popover open={quickOpen} onOpenChange={setQuickOpen}>
+            <PopoverContent layout="bar" anchor={bubbleRef} side="top" align={mine ? 'end' : 'start'} sideOffset={8} finalFocus={bubbleRef}>
+              <ReactionBar
+                current={myReaction}
+                onReact={(e) => {
+                  setQuickOpen(false)
+                  void react(e)
+                }}
+              />
+            </PopoverContent>
+          </Popover>
+        )}
         {footer && (
           // 状态变化（Sending… → Sent → Read）时新旧文字交叉淡入淡出
           <MessageFooter key={footer} ref={fadeMotion} variant="attached">
@@ -1083,6 +1167,7 @@ function ChatMessage({
           </ButtonGroup>
         )}
       </MessageContent>
+      <MessageTime>{formatTime(row.date)}</MessageTime>
     </Message>
   )
 }
@@ -1137,7 +1222,7 @@ function ReactionChips({
   onToggle: ((emoji: ReactionEmoji) => void) | undefined
 }) {
   return (
-    <BubbleReactions ref={fadeMotion} align={align}>
+    <BubbleReactions align={align}>
       {REACTIONS.map((e) => {
         const ids = reactions[e]
         if (!ids?.length) return null
@@ -1158,7 +1243,8 @@ function ReactionChips({
         // 标签本身不带内容：放进 Tooltip 时由 TooltipTrigger 渲染内容
         const chip = (
           <BubbleReaction
-            ref={popMotion}
+            ref={reactionMotion}
+            data-emoji={e}
             variant={reacted ? 'own' : 'default'}
             render={onToggle && <button type="button" aria-pressed={reacted} onClick={() => onToggle(e)} />}
           />
