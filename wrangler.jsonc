@@ -7,7 +7,8 @@
   "name": "web-chat-app",
   "main": "server/src/index.ts",
   "compatibility_date": "2026-09-28",
-  "compatibility_flags": ["nodejs_compat"],
+  // global_fetch_strictly_public：链接预览抓取同一 zone 的地址时照样经过 WAF 与 Access，不直达源站。env.production 继承这一项
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   // 只从 BETTER_AUTH_URL 访问：其他 Origin 过不了 /ws 与 /api 的 Origin 检查，媒体桶的 CORS 也不放行。
   // 模板没有自定义域名，用 workers.dev；预览地址同样过不了 Origin 检查，关掉
   "workers_dev": true,

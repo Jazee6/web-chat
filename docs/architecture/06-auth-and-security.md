@@ -3,10 +3,11 @@
 ## 身份：better-auth + Generic OAuth（自建可信身份源）
 
 - 用户身份完全来自**自建的可信身份源**（OIDC / OAuth 2.0，下文简称 IdP）。本应用不管理密码，也没有注册表单。
-- 服务端使用 [better-auth](https://www.better-auth.com/) **1.7.x**（核实版本 1.7.6）的 `genericOAuth` 插件：它负责授权码流程、PKCE、回调处理和会话管理。数据库直接使用 D1（`database: env.DIRECTORY`）。
+- 服务端使用 [better-auth](https://www.better-auth.com/) **1.7.x**（核实版本 1.7.32）的 `genericOAuth` 插件：它负责授权码流程、PKCE、回调处理和会话管理。数据库直接使用 D1（`database: env.DIRECTORY`）。
 - 由于 better-auth 依赖 `node:async_hooks` 的 `AsyncLocalStorage`，Worker 需要开启兼容标志 `nodejs_compat`。
 - 开启 `requireIdTokenVerification`：发现文档必须提供 issuer 与 JWKS，ID Token 必须验签。1.7 默认启用 nonce 绑定，防止 ID Token 被重放。
 - IdP 被视为可信来源：用户首次登录时自动建号（隐式注册），之后每次登录都用 IdP 的资料覆盖本地资料（`overrideUserInfo: true`）。
+- `/api/auth/*` 只放行登录流程用到的接口（`sign-in/social`、`callback/*`、`get-session`、`sign-out`、`error`、`ok`），其余一律 404：better-auth 默认还对登录用户开放 `update-user` 等接口，会绕过 IdP 改名字与头像。
 
 ### 环境变量
 
@@ -163,9 +164,9 @@ Free 套餐的 Worker 每次调用只有 10ms CPU。2026-09-29 部署到 workers
 ## 传输安全
 
 - **CSWSH（跨站 WebSocket 劫持）**：`/ws` 升级时强制检查 `Origin` 与本站一致；better-auth 的会话 cookie（`session_token`、`session_data`）改为 `SameSite=Strict` 作为双保险。OAuth 流程的 state cookie 必须保持默认的 `Lax`：IdP 回调是跨站的顶层跳转，设成 `Strict` 会导致回调时带不上 state cookie，校验失败。
-- **CSRF**：better-auth 自带 Origin 校验（`trustedOrigins`）；本应用自己的写操作端点同样检查 `Origin` / `Sec-Fetch-Site: same-origin`。
-- **CSP 与响应头**：Worker 中间件与静态资源 `web/public/_headers` 统一设置安全头：
-  - `Content-Security-Policy`：`default-src 'self'`；`script-src 'self' 'wasm-unsafe-eval'`（SQLite / RNNoise WASM 需要）；`style-src 'self' 'unsafe-inline'`；`img-src 'self' {MEDIA_ORIGIN} https: data: blob:`；`media-src 'self' {MEDIA_ORIGIN} blob:`；`connect-src 'self' wss: https: data: blob:`；`worker-src 'self' blob:`；`frame-src 'self'`；`frame-ancestors 'self'`；`object-src 'none'`；`base-uri 'self'`；`form-action 'self' https:`（未强制启用 `require-trusted-types-for 'script'`，以兼容 React / Base UI 与音频工作线程）。
+- **CSRF**：better-auth 自带 Origin 校验（`trustedOrigins`）；本应用自己的写操作端点同样检查 `Origin`。
+- **CSP 与响应头**：Worker 中间件与静态资源 `web/public/_headers` 设置同样的安全头（`security.test.ts` 核对两处一致）：
+  - `Content-Security-Policy`：`default-src 'self'`；`script-src 'self' 'wasm-unsafe-eval'`（SQLite / RNNoise WASM 需要）；`style-src 'self' 'unsafe-inline'`；`img-src 'self' blob: data: https:`；`media-src 'self' blob: https:`；`connect-src 'self' blob: wss: https:`（`blob:` 供复制、下载秘密聊天里解开的媒体）；`worker-src 'self' blob:`；`font-src 'self' data:`；`object-src 'none'`；`base-uri 'self'`；`frame-ancestors 'self'`（画中画小窗里嵌的是同源的 iframe）。没有启用 `require-trusted-types-for 'script'`，以兼容 React / Base UI 与音频工作线程。
   - 统一附加 `X-Content-Type-Options: nosniff`、`Referrer-Policy: strict-origin-when-cross-origin`、`Cross-Origin-Opener-Policy: same-origin` 与 `Permissions-Policy`（仅允许同源使用 `camera`、`microphone`、`display-capture`，关闭 `geolocation`、`payment`、`usb`）。
 
 ## 内容安全
@@ -173,7 +174,7 @@ Free 套餐的 Worker 每次调用只有 10ms CPU。2026-09-29 部署到 workers
 - 消息正文**不存也不渲染 HTML**：服务端只存 `text + entities`（偏移量 + 类型，与 Telegram 相同）。客户端把 entities 渲染成 React 元素，从根本上避免 XSS。
 - 每个入站帧都用 Valibot schema 校验。长度上限：正文 4096 字符，entities 50 个（`MAX_ENTITIES`）；媒体消息最多 10 项，文件名 255 字符。
 - **媒体接口**（`POST /api/media/upload`、`DELETE /api/media`）与 `/ws` 一样校验 Origin，并用 cookie 缓存确认身份。媒体对象键里带着上传者 ID，发送与删除时都要求键是自己的待发键，见 [05 § 上传](./05-media.md#上传)。
-- **链接预览**（`POST /api/link-preview`、`/api/link-preview/image`）同样校验 Origin 与登录会话。抓取只允许 `https:` 与默认端口，拒绝 IP 字面量、保留域名、单段主机名、应用自己的域名以及 `MEDIA_ORIGIN`，重定向逐跳检查，限时、限字节。取回的图片只接受常见位图格式，带 `nosniff` 与 `sandbox`，只交给发送方压缩，不在本站显示。卡片由发送方生成、可以被伪造，所以域名与去向总是取自正文里的链接，见 [05 § 链接预览](./05-media.md#链接预览)。
+- **链接预览**（`POST /api/link-preview`、`/api/link-preview/image`）同样校验 Origin 与登录会话。抓取只允许 `https:` 与默认端口，拒绝 IP 字面量、保留域名、单段主机名、应用自己的域名以及 `MEDIA_ORIGIN`，重定向逐跳检查，限时、限字节。同一 zone 的其他子域名没有禁止，靠兼容标志 `global_fetch_strictly_public` 让请求照样经过 WAF 与 Access，不直达源站（只在部署后生效）。取回的图片只接受常见位图格式，带 `nosniff` 与 `sandbox`，只交给发送方压缩，不在本站显示。卡片由发送方生成、可以被伪造，所以域名与去向总是取自正文里的链接，见 [05 § 链接预览](./05-media.md#链接预览)。
 
 ## 限流
 

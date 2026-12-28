@@ -1,10 +1,30 @@
-import { SELF } from 'cloudflare:test'
+import { env, SELF } from 'cloudflare:test'
 import { CLOSE_OUTDATED, PROTOCOL_VERSION, privateChatId, type ServerFrame } from 'shared/protocol'
 import { describe, expect, it } from 'vitest'
 import { createUser, login } from './helpers'
 
 const origin = 'http://localhost:5173'
 const wsUrl = `${origin}/ws?v=${PROTOCOL_VERSION}`
+
+describe('/api/auth', () => {
+  it('只放行登录流程用到的接口：名字与头像以 IdP 为准，不能自己改', async () => {
+    const me = await createUser()
+    const { cookie } = await login(me.id)
+    const headers = { Cookie: cookie, Origin: origin, 'Content-Type': 'application/json' }
+    const res = await SELF.fetch(`${origin}/api/auth/update-user`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'someone else' }),
+    })
+    expect(res.status).toBe(404)
+    const row = await env.DIRECTORY.prepare('SELECT name FROM user WHERE id = ?').bind(me.id).first<{ name: string }>()
+    expect(row!.name).not.toBe('someone else')
+    for (const path of ['list-sessions', 'get-access-token', 'link-social', 'revoke-sessions', 'delete-user']) {
+      expect((await SELF.fetch(`${origin}/api/auth/${path}`, { headers })).status, path).toBe(404)
+    }
+    expect((await SELF.fetch(`${origin}/api/auth/ok`)).status).toBe(200)
+  })
+})
 
 describe('/ws 升级', () => {
   it('非 WebSocket 请求返回 426', async () => {

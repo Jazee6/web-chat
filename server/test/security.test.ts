@@ -6,6 +6,7 @@ import { RateLimiter, isolateLimiter } from '../src/rate-limit'
 import { hasSchema } from '../src/sql'
 import { chatWrites, connect, createSession, createUser, eventually, inChat, inUser, login, randomId, stored } from './helpers'
 
+const { TEST_STATIC_HEADERS } = env as unknown as { TEST_STATIC_HEADERS: string }
 const PREFIX = 'test/'
 const ORIGIN = 'http://localhost:5173'
 const b64 = (s: string) => btoa(s)
@@ -222,9 +223,22 @@ describe('P0-5: 安全响应头与 link-preview MEDIA_ORIGIN 拦截', () => {
     expect(res.headers.get('Referrer-Policy')).toBe('strict-origin-when-cross-origin')
     expect(res.headers.get('Cross-Origin-Opener-Policy')).toBe('same-origin')
     expect(res.headers.get('Permissions-Policy')).toContain('camera=(self)')
-    expect(res.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'")
+    // 画中画小窗里是同源 iframe，秘密聊天的媒体从 blob: 地址取回后复制与下载
+    const csp = res.headers.get('Content-Security-Policy')!
+    expect(csp).toContain("frame-ancestors 'self'")
+    expect(csp).toMatch(/connect-src [^;]*blob:/)
 
     expect(checkTarget('https://r2.example.org/m/x/photo.webp', ['chat.example.com', 'r2.example.org'])).toBeNull()
     expect(checkTarget('https://public-site.org/page', ['chat.example.com', 'r2.example.org'])).not.toBeNull()
+  })
+
+  it('静态资源的 _headers 与 Worker 在生产环境（https）发的安全头一致', async () => {
+    const res = await SELF.fetch('https://localhost/.well-known/nope')
+    const lines = TEST_STATIC_HEADERS.split('\n').filter((l) => l.startsWith('  '))
+    expect(lines.length).toBeGreaterThan(0)
+    for (const line of lines) {
+      const [, name, value] = /^ {2}([^:]+): (.*)$/.exec(line)!
+      expect(res.headers.get(name!), name).toBe(value)
+    }
   })
 })

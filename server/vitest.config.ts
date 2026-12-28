@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 
@@ -9,10 +10,6 @@ const idpPublicJwk = { ...(await crypto.subtle.exportKey('jwk', idpKey.publicKey
 // Node 导出的 alg 是 Ed25519，workerd 只认 EdDSA
 const idpPrivateJwk = { ...(await crypto.subtle.exportKey('jwk', idpKey.privateKey)), alg: 'EdDSA' }
 
-/**
- * 测试不连真实的 IdP：better-auth 冷启动时会取 discovery 文档，地址解析不了就跳过这个登录方式，
- * workerd 还会报一条 internal error。出站请求先经过这里，IdP 的地址返回假的文档，其他照常发出
- */
 /** 授权码就是要签进 ID Token 的 claims（nonce、sub、sid），由测试直接构造 */
 async function issueTokens(request: Request): Promise<Response> {
   const code = new URLSearchParams(await request.text()).get('code') ?? ''
@@ -37,6 +34,10 @@ async function issueTokens(request: Request): Promise<Response> {
   })
 }
 
+/**
+ * 测试不连真实的 IdP：better-auth 冷启动时会取 discovery 文档，地址解析不了就跳过这个登录方式，
+ * workerd 还会报一条 internal error。出站请求先经过这里，IdP 的地址返回假的文档，其他照常发出
+ */
 async function outbound(request: Request): Promise<Response> {
   const url = new URL(request.url)
   if (url.origin !== IDP) return fetch(request)
@@ -73,6 +74,7 @@ export default defineConfig({
           OAUTH_DISCOVERY_URL: `${IDP}/.well-known/openid-configuration`,
           OAUTH_CLIENT_ID: 'web-chat',
           TEST_IDP_PRIVATE_JWK: idpPrivateJwk,
+          TEST_STATIC_HEADERS: await readFile('../web/public/_headers', 'utf8'),
           TEST_MIGRATIONS: await readD1Migrations('./migrations'),
           BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret',
           OAUTH_CLIENT_SECRET: 'test',

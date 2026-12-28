@@ -12,10 +12,13 @@ export { UserDO } from './user-do'
 
 const app = new Hono<{ Bindings: Env }>()
 
-/** 实用版安全响应头（见 06-auth-and-security.md）；HTTPS 生产下禁用内联脚本，本地 http 开发保留内联以兼容 Vite HMR */
+/**
+ * 实用版安全响应头（见 06-auth-and-security.md）；HTTPS 生产下禁用内联脚本，本地 http 开发保留内联以兼容 Vite HMR。
+ * 静态资源不经过 Worker，同样的头写在 web/public/_headers，两处一起改（有测试核对）
+ */
 function buildCsp(https: boolean): string {
   const scriptSrc = https ? "script-src 'self' 'wasm-unsafe-eval'" : "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'"
-  const connectSrc = https ? "connect-src 'self' wss: https:" : "connect-src 'self' ws: wss: http: https:"
+  const connectSrc = https ? "connect-src 'self' blob: wss: https:" : "connect-src 'self' blob: ws: wss: http: https:"
   return [
     "default-src 'self'",
     scriptSrc,
@@ -27,7 +30,8 @@ function buildCsp(https: boolean): string {
     "font-src 'self' data:",
     "object-src 'none'",
     "base-uri 'self'",
-    "frame-ancestors 'none'",
+    // 画中画小窗里嵌的是同源的 iframe
+    "frame-ancestors 'self'",
   ].join('; ')
 }
 
@@ -75,11 +79,18 @@ app.use(async (c, next) => {
   await next()
 })
 
+/**
+ * better-auth 的接口里只放行登录流程用到的。其余的默认也对登录用户开放，例如 update-user 能绕过 IdP
+ * 改名字与头像（资料以 IdP 为准，见 ADR-0005），设备的移除则必须经过 UserDO
+ */
+const AUTH_PATHS = /^\/api\/auth\/(sign-in\/social|callback\/[^/]+|get-session|sign-out|error|ok)$/
+
 // 要在 better-auth 的通配路由之前
 app.route('/api/auth', backchannelLogout)
-app.on(['GET', 'POST'], '/api/auth/*', async (c) =>
-  mirrorSignedIn(await getAuth().handler(c.req.raw), new URL(c.req.url).protocol === 'https:'),
-)
+app.on(['GET', 'POST'], '/api/auth/*', async (c) => {
+  if (!AUTH_PATHS.test(c.req.path)) return c.notFound()
+  return mirrorSignedIn(await getAuth().handler(c.req.raw), new URL(c.req.url).protocol === 'https:')
+})
 
 app.route('/api/media', media)
 app.route('/api/link-preview', linkPreview)

@@ -89,8 +89,8 @@ export const backchannelLogout = new Hono<{ Bindings: Env }>().post('/backchanne
 })
 
 /**
- * 设备的 session 失效之后来问：是不是被 IdP 结束的。这时已经没有 cookie，凭 device_id 查询；
- * 它不可猜测，回答也只有是或不是
+ * 设备的 session 失效之后来问：是不是被 IdP 结束的。这时已经没有 cookie，凭 device_id 查询：
+ * 它不可猜测，只有本人与秘密聊天的对方知道，回答也只有是或不是
  */
 backchannelLogout.get('/ended-by-idp/:deviceId', async (c) => {
   c.header('Cache-Control', 'no-store')
