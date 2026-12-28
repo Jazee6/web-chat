@@ -7,7 +7,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
-import { Bubble, BubbleContent, BubbleReactions } from '@/components/ui/bubble'
+import { Bubble, BubbleContent, BubbleReaction, BubbleReactions } from '@/components/ui/bubble'
 import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message'
 import { Waveform } from '@/features/voice/waveform-view'
 import { cn } from '@/lib/utils'
@@ -137,7 +137,9 @@ export function DemoChat({ copy }: { copy: Copy['demo'] }) {
                     </Item>
                     <p>{copy.me}</p>
                   </BubbleContent>
-                  <BubbleReactions>❤️ 2</BubbleReactions>
+                  <BubbleReactions align="start">
+                    <BubbleReaction>❤️ 2</BubbleReaction>
+                  </BubbleReactions>
                 </Bubble>
               </MessageContent>
             </Message>

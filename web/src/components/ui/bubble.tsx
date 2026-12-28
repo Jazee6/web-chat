@@ -9,16 +9,18 @@ function BubbleGroup({ className, ...props }: React.ComponentProps<'div'>) {
 }
 
 const bubbleVariants = cva(
-  'group/bubble relative flex w-fit max-w-[80%] min-w-0 flex-col gap-1 group-data-[align=end]/message:self-end data-[align=end]:self-end data-[variant=ghost]:max-w-full',
+  'group/bubble relative flex w-fit max-w-[80%] min-w-0 flex-col gap-1 after:absolute group-data-[align=end]/message:self-end data-[align=end]:self-end data-[variant=ghost]:max-w-full',
   {
     variants: {
       variant: {
         default:
-          '*:data-[slot=bubble-content]:bg-primary *:data-[slot=bubble-content]:text-primary-foreground [&>[data-slot=bubble-content]:is(button,a):hover]:bg-primary/80',
+          '*:data-[slot=bubble-content]:bg-primary *:data-[slot=bubble-content]:text-primary-foreground after:bg-primary [&>[data-slot=bubble-content]:is(button,a):hover]:bg-primary/80',
         secondary:
           '*:data-[slot=bubble-content]:bg-secondary *:data-[slot=bubble-content]:text-secondary-foreground [&>[data-slot=bubble-content]:is(button,a):hover]:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)]',
         muted:
           '*:data-[slot=bubble-content]:bg-muted [&>[data-slot=bubble-content]:is(button,a):hover]:bg-[color-mix(in_oklch,var(--muted),var(--foreground)_5%)]',
+        // 别人发的消息
+        received: '*:data-[slot=bubble-content]:bg-bubble *:data-[slot=bubble-content]:text-bubble-foreground after:bg-bubble',
         tinted:
           '*:data-[slot=bubble-content]:bg-[oklch(from_var(--primary)_0.93_calc(c*0.4)_h)] *:data-[slot=bubble-content]:text-foreground dark:*:data-[slot=bubble-content]:bg-[oklch(from_var(--primary)_0.3_calc(c*0.4)_h)] [&>[data-slot=bubble-content]:is(button,a):hover]:bg-[oklch(from_var(--primary)_0.88_calc(c*0.5)_h)] dark:[&>[data-slot=bubble-content]:is(button,a):hover]:bg-[oklch(from_var(--primary)_0.35_calc(c*0.5)_h)]',
         outline:
@@ -46,14 +48,16 @@ function Bubble({
   focusable = false,
   align = 'start',
   reactions = false,
+  tail = false,
   className,
   ...props
 }: React.ComponentProps<'div'> &
   VariantProps<typeof bubbleVariants> & {
     align?: 'start' | 'end'
-    // 带 BubbleReactions：让出回应探到气泡下沿外的部分（高度的 3/4 加上 ring，约 21px）。
-    // 消息项有 content-visibility，超出项的部分会被裁掉
+    // 带 BubbleReactions：让出回应探到气泡上沿外的部分。消息项有 content-visibility，超出项的部分会被裁掉
     reactions?: boolean
+    // 消息组最后一条的小尾巴（index.css 的 bubble-tail），朝向随 Message 的 align；没有底色的 ghost 不要用
+    tail?: boolean
   }) {
   return (
     <div
@@ -61,7 +65,7 @@ function Bubble({
       data-variant={variant}
       data-align={align}
       data-reactions={reactions || undefined}
-      className={cn(bubbleVariants({ variant, focusable }), 'data-reactions:mb-6', className)}
+      className={cn(bubbleVariants({ variant, focusable }), 'data-reactions:mt-5', tail && 'bubble-tail', className)}
       {...props}
     />
   )
@@ -73,7 +77,7 @@ function BubbleContent({ className, render, ...props }: useRender.ComponentProps
     props: mergeProps<'div'>(
       {
         className: cn(
-          'w-fit max-w-full min-w-0 overflow-hidden rounded-3xl border border-transparent px-3.5 py-2.5 text-sm leading-relaxed wrap-break-word group-data-[align=end]/bubble:self-end [button]:text-left [button,a]:transition-colors [button,a]:outline-none [button,a]:focus-visible:border-ring [button,a]:focus-visible:ring-[3px] [button,a]:focus-visible:ring-ring/50',
+          'w-fit max-w-full min-w-0 overflow-hidden rounded-3xl border border-transparent px-3.5 py-1.75 text-base/snug wrap-break-word md:text-sm/normal group-data-[align=end]/bubble:self-end [button]:text-left [button,a]:transition-colors [button,a]:outline-none [button,a]:focus-visible:border-ring [button,a]:focus-visible:ring-[3px] [button,a]:focus-visible:ring-ring/50',
           className,
         ),
       },
@@ -86,28 +90,26 @@ function BubbleContent({ className, render, ...props }: useRender.ComponentProps
   })
 }
 
-const bubbleReactionsVariants = cva(
-  'absolute z-10 flex w-fit shrink-0 items-center justify-center gap-1 rounded-full bg-muted px-1.5 py-0.5 text-sm ring-3 ring-card has-[button]:p-0',
-  {
-    variants: {
-      side: {
-        top: 'top-0 -translate-y-3/4',
-        bottom: 'bottom-0 translate-y-3/4',
-      },
-      align: {
-        start: 'left-3',
-        end: 'right-3',
-      },
+const bubbleReactionsVariants = cva('pointer-events-none absolute z-10 flex items-center gap-0.5 *:pointer-events-auto', {
+  variants: {
+    side: {
+      top: 'top-0 -translate-y-3/5',
+      bottom: 'bottom-0 translate-y-3/5',
     },
-    defaultVariants: {
-      side: 'bottom',
-      align: 'end',
+    // 探出气泡的一角；比气泡宽时往另一侧（屏幕中央）伸展，不会被裁掉
+    align: {
+      start: 'right-0 -left-3 flex-row-reverse justify-end-safe',
+      end: '-right-3 left-0 justify-end-safe',
     },
   },
-)
+  defaultVariants: {
+    side: 'top',
+    align: 'end',
+  },
+})
 
 function BubbleReactions({
-  side = 'bottom',
+  side = 'top',
   align = 'end',
   className,
   ...props
@@ -126,4 +128,38 @@ function BubbleReactions({
   )
 }
 
-export { BubbleGroup, Bubble, BubbleContent, BubbleReactions }
+const bubbleReactionVariants = cva(
+  'flex h-7 min-w-7 shrink-0 items-center justify-center gap-1 rounded-full px-1.5 text-sm ring-2 ring-background outline-none select-none [button]:cursor-pointer [button]:transition-transform [button]:focus-visible:ring-ring motion-safe:[button]:active:scale-90',
+  {
+    variants: {
+      variant: {
+        default: 'bg-bubble text-bubble-foreground',
+        // 自己选过的
+        own: 'bg-primary text-primary-foreground',
+      },
+    },
+    defaultVariants: {
+      variant: 'default',
+    },
+  },
+)
+
+/** 一个回应：emoji，后面可以跟人数。能点的用 render 换成 button */
+function BubbleReaction({
+  variant = 'default',
+  className,
+  render,
+  ...props
+}: useRender.ComponentProps<'span'> & VariantProps<typeof bubbleReactionVariants>) {
+  return useRender({
+    defaultTagName: 'span',
+    props: mergeProps<'span'>({ className: cn(bubbleReactionVariants({ variant }), className) }, props),
+    render,
+    state: {
+      slot: 'bubble-reaction',
+      variant,
+    },
+  })
+}
+
+export { BubbleGroup, Bubble, BubbleContent, BubbleReactions, BubbleReaction }

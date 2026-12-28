@@ -82,8 +82,10 @@ export class ScrollController {
   private pinTimer = 0
   /** 最近一次用户输入是触摸：只有这时补偿会被顶回去；拖动滚动条时不能把位置拉回来 */
   private touchInput = false
-  /** 上次处理时的最后一条：之后的都是追加的 */
+  /** 上次处理时的最后一条消息：之后的都是追加的。末尾的临时项（正在输入）不算 */
   private tail: Element | null = null
+  /** 上次处理时末尾的临时项：它没换就不重播入场 */
+  private transient: Element | null = null
   private resize: ResizeObserver | null = null
   private intersect: IntersectionObserver | null = null
   private readonly visible = new Set<string>()
@@ -174,13 +176,19 @@ export class ScrollController {
     const tail = this.tail
     const appended: Element[] = []
     if (tail?.parentElement === content) {
-      for (let el = tail.nextElementSibling; el; el = el.nextElementSibling) appended.push(el)
+      for (let el = tail.nextElementSibling; el; el = el.nextElementSibling) if (el !== this.transient) appended.push(el)
     }
-    this.tail = content.lastElementChild
+    this.markTail()
     // 只有停在底部时看得到新消息；发件箱换成已发送的消息时旧的末条已经移除，不算追加
     const animate = this.follow && this.stick && appended.length > 0
     if (animate) for (const el of appended) el.setAttribute('data-entering', '')
     this.settle(animate ? 'smooth' : undefined)
+  }
+
+  private markTail() {
+    const last = this.content?.lastElementChild ?? null
+    this.transient = last?.hasAttribute('data-transient') ? last : null
+    this.tail = this.transient ? this.transient.previousElementSibling : last
   }
 
   scrollToEnd(behavior: 'smooth' | 'instant' = 'smooth') {
@@ -322,7 +330,7 @@ export class ScrollController {
     this.positioned = true
     this.lastTop = vp.scrollTop
     this.stick = this.distance() <= EDGE
-    this.tail = content.lastElementChild
+    this.markTail()
     if (el) this.snapshot = { el, offset: this.offsetOf(el) }
     else this.takeSnapshot()
     this.away.set(!this.stick)

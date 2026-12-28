@@ -45,7 +45,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Bubble, BubbleContent, BubbleReactions } from '@/components/ui/bubble'
+import { Bubble, BubbleContent, BubbleReaction, BubbleReactions } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -57,14 +57,14 @@ import {
 } from '@/components/ui/context-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { ButtonGroup } from '@/components/ui/button-group'
-import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
 import { Marker, MarkerContent } from '@/components/ui/marker'
 import { Progress } from '@/components/ui/progress'
-import { Message, MessageContent, MessageFooter, MessageHeader } from '@/components/ui/message'
+import { Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageQuote } from '@/components/ui/message'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { UserAvatar } from '@/components/user-avatar'
 import { useMe } from '@/features/auth/me'
 import { opErrorMessage } from '@/features/groups/errors'
 import { usePageVisible } from '@/hooks/use-page-visible'
@@ -86,6 +86,7 @@ import { topics } from '@/sync/bridge'
 import { OpFailure, call } from '@/sync/client'
 import { useLiveQuery } from '@/sync/live-query'
 import { randomId } from '@/sync/logic'
+import { useTyping } from '@/sync/transient'
 import type { ComposeTarget } from './compose'
 import {
   MessageScroller,
@@ -95,12 +96,14 @@ import {
   MessageScrollerViewport,
 } from './message-scroller'
 import { useController, useMessageScroller, useMessageScrollerVisibility } from './message-scroller-controller'
+import { groupEdges } from './message-groups'
 import { WINDOW_STEP, latestWindow, reachesLatest, windowAround } from './message-window'
 import { fadeMotion, popMotion } from './item-motion'
 import { setFollowing, stopFollowing, useFollowingChat } from './following'
 import { MessageText } from './message-text'
 import { PendingLinkCard, SentLinkCard } from '@/features/link/link-card'
 import { PINNED_SQL, PinnedBar, type PinnedRow } from './pinned-bar'
+import { TypingBubble } from './typing-bubble'
 
 const ForwardDialog = lazy(() => import('./forward-dialog').then((m) => ({ default: m.ForwardDialog })))
 
@@ -236,6 +239,7 @@ export function MessageList({
     [topics.dialog(chatId)],
   )
   const read = readRows?.[0]
+  const typing = useTyping(chatId)
   const unread = read ? Math.max(0, read.top_seq - read.last_read_seq) : 0
   const pinned = useLiveQuery<PinnedRow>(PINNED_SQL, [chatId], [topics.chat(chatId)]) ?? []
   // 秘密聊天：本设备加入之前的消息（sealed）在这里读不了、不显示；在分界之后读得到的第一条上方说明一句。
@@ -507,6 +511,19 @@ export function MessageList({
     )
   }
 
+  const senderOf = (row: MessageRow) => row.sender_id ?? me.id
+  // 不在每条消息上显示时间：按时间分段，段首显示日期与时刻
+  const timed = shown.map((row, i) => {
+    const prev = shown[i - 1]
+    return !prev || !isSameDay(prev.date, row.date) || row.date - prev.date >= GROUP_GAP_MS
+  })
+  const edges = groupEdges(
+    shown.map((row, i) => ({
+      sender: isNotice(row) ? null : senderOf(row),
+      divided: timed[i]! || rowKey(row) === firstUnreadKey || (row.seq !== null && row.seq === sealed?.first_readable),
+    })),
+  )
+
   // 消息让出浮在上方的标题栏、群组通话的横条与置顶条
   const top = HEADER_HEIGHT + topInset + (pinned.length > 0 ? PINNED_BAR_HEIGHT : 0)
 
@@ -542,15 +559,16 @@ export function MessageList({
             onKeyDown={navigateMessages}
           >
             {shown.map((row, i) => {
-              const prev = shown[i - 1]
               const key = rowKey(row)
-              // 不在每条消息上显示时间：按时间分组，组首显示日期与时刻
-              const newGroup = !prev || !isSameDay(prev.date, row.date) || row.date - prev.date >= GROUP_GAP_MS
-              const mine = row.sender_id === null || row.sender_id === me.id
-              // 群组里，别人连续发的消息只在第一条上标出名字
-              const showSender = isGroup && !mine && (newGroup || prev?.sender_id !== row.sender_id || isNotice(prev))
+              const mine = senderOf(row) === me.id
+              const { first: groupStart, last: groupEnd } = edges[i]!
               return (
-                <MessageScrollerItem key={elementKey(row, mine)} messageId={key} variant={key === highlightKey ? 'highlighted' : 'default'}>
+                <MessageScrollerItem
+                  key={elementKey(row, mine)}
+                  messageId={key}
+                  variant={key === highlightKey ? 'highlighted' : 'default'}
+                  spacing={groupStart ? 'apart' : 'joined'}
+                >
                   {row.seq !== null && row.seq === sealed?.first_readable && (
                     <Marker variant="center" className="my-1">
                       <MarkerContent>{SEALED_NOTICE}</MarkerContent>
@@ -561,7 +579,7 @@ export function MessageList({
                       <MarkerContent>Unread messages</MarkerContent>
                     </Marker>
                   )}
-                  {newGroup && (
+                  {timed[i] && (
                     <Marker variant="center" className="my-1">
                       <MarkerContent>
                         <span className="font-medium">{formatDayHeading(row.date)}</span> {formatTime(row.date)}
@@ -591,7 +609,8 @@ export function MessageList({
                       row={row}
                       mine={mine}
                       delivery={key === lastOwnKey ? delivery(row, mine) : null}
-                      sender={showSender ? users.get(row.sender_id!) : undefined}
+                      groupStart={groupStart}
+                      groupEnd={groupEnd}
                       users={users}
                       onCompose={onCompose}
                       onJumpToReply={(to) => void jumpToReply(row.seq, to)}
@@ -600,6 +619,11 @@ export function MessageList({
                 </MessageScrollerItem>
               )
             })}
+            {!anchored && typing.length > 0 && (
+              <MessageScrollerItem key="typing" messageId="typing" transient>
+                <TypingBubble typists={typing} users={users} isGroup={isGroup} />
+              </MessageScrollerItem>
+            )}
           </MessageScrollerContent>
         </MessageScrollerViewport>
         {back.length > 0 && !anchored && read && <OnLatestVisible latestKey={`m${read.top_seq}`} onVisible={() => setBack([])} />}
@@ -778,7 +802,8 @@ function ChatMessage({
   row,
   mine,
   delivery,
-  sender,
+  groupStart,
+  groupEnd,
   users,
   onCompose,
   onJumpToReply,
@@ -789,7 +814,9 @@ function ChatMessage({
   row: MessageRow
   mine: boolean
   delivery: Delivery
-  sender: UserInfo | undefined
+  /** 在所属消息组里是不是第一条、最后一条 */
+  groupStart: boolean
+  groupEnd: boolean
   users: Map<string, UserInfo>
   onCompose: ((target: ComposeTarget) => void) | undefined
   /** 点击回复引用：定位到被回复的消息 */
@@ -797,6 +824,7 @@ function ChatMessage({
 }) {
   const me = useMe()
   const seq = row.seq
+  const sender = mine ? undefined : users.get(row.sender_id!)
   // 菜单打开的时刻：据此决定是否还能编辑、撤回（以服务端为准，过期会返回 expired）
   const [openedAt, setOpenedAt] = useState(0)
   const [confirmRecall, setConfirmRecall] = useState(false)
@@ -876,9 +904,12 @@ function ChatMessage({
 
   return (
     <Message ref={fadeMotion} align={mine ? 'end' : 'start'}>
+      {/* 群组里，别人的消息左侧留出头像的位置，头像在消息组的最后一条旁边 */}
+      {isGroup && !mine && <MessageAvatar>{groupEnd && <SenderAvatar userId={row.sender_id!} user={sender} />}</MessageAvatar>}
       <MessageContent>
         {/* 名字在气泡里另有一份给读屏的，这里不再读 */}
-        {sender && <MessageHeader aria-hidden>{sender.name}</MessageHeader>}
+        {isGroup && !mine && groupStart && sender && <MessageHeader aria-hidden>{sender.name}</MessageHeader>}
+        {row.reply_to !== null && <ReplyQuote row={row} meId={me.id} users={users} onClick={onJumpToReply} />}
         <ContextMenu
           onOpenChange={(open) => {
             if (!open) return
@@ -895,15 +926,21 @@ function ChatMessage({
             tabIndex={-1}
             data-message-bubble=""
             aria-keyshortcuts="Enter Shift+F10"
-            render={<Bubble variant={ghost ? 'ghost' : mine ? 'default' : 'muted'} focusable reactions={reactions !== null} />}
+            render={
+              <Bubble
+                variant={ghost ? 'ghost' : mine ? 'default' : 'received'}
+                tail={groupEnd && !ghost}
+                focusable
+                reactions={reactions !== null}
+              />
+            }
             className="select-text"
             onPointerDown={(e) => setPhoto((e.target as Element).closest<HTMLElement>('[data-photo]')?.dataset.photo ?? null)}
           >
-            {/* 自己发的没有气泡的消息（连同回复引用）贴在右边，宽度不同时右边对齐 */}
+            {/* 自己发的没有气泡的消息（连同转发来源）贴在右边，宽度不同时右边对齐 */}
             <BubbleContent className={cn(mine && ghost && 'flex flex-col items-end')}>
               <span className="sr-only">{mine ? 'You' : (users.get(row.sender_id!)?.name ?? 'Someone')}: </span>
               {fwdFrom && <ForwardedFrom from={fwdFrom} meId={me.id} users={users} />}
-              {row.reply_to !== null && <ReplyQuote row={row} meId={me.id} users={users} ghost={ghost} onClick={onJumpToReply} />}
               {voice ? (
                 seq === null ? (
                   <PendingVoice voice={voice as OutboxVoice} randomId={row.random_id!} failed={row.state === 'failed'} />
@@ -930,10 +967,10 @@ function ChatMessage({
             {reactions && (
               <ReactionChips
                 reactions={reactions}
-                align={mine ? 'end' : 'start'}
+                align={mine ? 'start' : 'end'}
                 meId={me.id}
                 users={users}
-                showNames={isGroup}
+                isGroup={isGroup}
                 onToggle={canReact ? (e) => void react(e) : undefined}
               />
             )}
@@ -1072,23 +1109,34 @@ function ForwardedFrom({ from, meId, users }: { from: ForwardFrom; meId: string;
 
 const nameList = new Intl.ListFormat('en', { type: 'conjunction' })
 
+/** 消息组旁边的头像，点开是资料页（画中画里不跳转）。列表是一个 Tab 停留点，头像不另占一个 */
+function SenderAvatar({ userId, user }: { userId: string; user: UserInfo | undefined }) {
+  const avatar = <UserAvatar name={user?.name ?? null} image={user?.image ?? null} />
+  if (inPip) return avatar
+  return (
+    <Link to="/u/$userId" params={{ userId }} tabIndex={-1} aria-label={user?.name ?? 'Someone'}>
+      {avatar}
+    </Link>
+  )
+}
+
 /**
- * 气泡下沿的回应：每个 emoji 一个标签，显示人数，自己选过的高亮；点击切换自己的回应（只读对话不能点）。
- * 群组里悬停时列出回应的人
+ * 气泡上角的回应：每个 emoji 一个，自己选过的高亮；点击切换自己的回应（只读对话不能点）。
+ * 群组里多于一人时显示人数，悬停时列出回应的人
  */
 function ReactionChips({
   reactions,
   align,
   meId,
   users,
-  showNames,
+  isGroup,
   onToggle,
 }: {
   reactions: Reactions
   align: 'start' | 'end'
   meId: string
   users: Map<string, UserInfo>
-  showNames: boolean
+  isGroup: boolean
   onToggle: ((emoji: ReactionEmoji) => void) | undefined
 }) {
   return (
@@ -1097,23 +1145,28 @@ function ReactionChips({
         const ids = reactions[e]
         if (!ids?.length) return null
         const reacted = ids.includes(meId)
-        // 人数变化时新旧数字交叉淡入淡出
+        const names = nameList.format(ids.map((id) => (id === meId ? 'You' : (users.get(id)?.name ?? 'Someone'))))
         const label = (
           <>
-            {e}{' '}
-            <span key={ids.length} ref={fadeMotion}>
-              {ids.length}
-            </span>
+            {e}
+            {/* 人数变化时新旧数字交叉淡入淡出 */}
+            {isGroup && ids.length > 1 && (
+              <span key={ids.length} ref={fadeMotion} className="text-xs font-medium tabular-nums">
+                {ids.length}
+              </span>
+            )}
+            <span className="sr-only">{names}</span>
           </>
         )
         // 标签本身不带内容：放进 Tooltip 时由 TooltipTrigger 渲染内容
-        const chip = onToggle ? (
-          <Button ref={popMotion} variant={reacted ? 'default' : 'ghost'} size="xs" aria-pressed={reacted} onClick={() => onToggle(e)} />
-        ) : (
-          <span ref={popMotion} />
+        const chip = (
+          <BubbleReaction
+            ref={popMotion}
+            variant={reacted ? 'own' : 'default'}
+            render={onToggle && <button type="button" aria-pressed={reacted} onClick={() => onToggle(e)} />}
+          />
         )
-        if (!showNames) return cloneElement(chip, { key: e }, label)
-        const names = nameList.format(ids.map((id) => (id === meId ? 'You' : (users.get(id)?.name ?? 'Someone'))))
+        if (!isGroup) return cloneElement(chip, { key: e }, label)
         return (
           <Tooltip key={e}>
             <TooltipTrigger render={chip}>{label}</TooltipTrigger>
@@ -1125,33 +1178,26 @@ function ReactionChips({
   )
 }
 
-/**
- * 气泡里的回复引用：点击定位到被回复的消息；本地还没有时显示占位（不能点），由同步 Worker 拉取。
- * 没有气泡的消息（ghost）里最宽与相册一样，长引用截断，不把消息撑满一行
- */
+/** 气泡上方的回复引用：点击定位到被回复的消息；本地还没有时显示占位（不能点），由同步 Worker 拉取 */
 function ReplyQuote({
   row,
   meId,
   users,
-  ghost,
   onClick,
 }: {
   row: MessageRow
   meId: string
   users: Map<string, UserInfo>
-  ghost: boolean
   onClick: (seq: number) => void
 }) {
-  const width = ghost && 'max-w-72 sm:max-w-80'
   if (row.reply_seq === null) {
     return (
-      <Item variant="quote" size="xs" className={cn(width)}>
-        <ItemContent>
-          {/* 与 ItemTitle、ItemDescription 同样的行高 */}
-          <SkeletonText className="w-24 text-sm/snug" />
-          <SkeletonText className="w-40 text-sm/normal" />
-        </ItemContent>
-      </Item>
+      <MessageQuote>
+        <div className="grid">
+          <SkeletonText className="w-16 text-xs" />
+          <SkeletonText className="w-40 text-xs" />
+        </div>
+      </MessageQuote>
     )
   }
   const senderId = row.reply_sender_id!
@@ -1170,26 +1216,20 @@ function ReplyQuote({
               : row.reply_text
   const first = row.reply_media ? (JSON.parse(row.reply_media) as Media[])[0] : undefined
   return (
-    <Item
-      variant="quote"
-      size="xs"
-      render={<button type="button" />}
-      className={cn('cursor-pointer text-left hover:bg-current/15', width)}
-      onClick={() => onClick(row.reply_seq!)}
-    >
+    <MessageQuote render={<button type="button" />} onClick={() => onClick(row.reply_seq!)}>
       {(first?.type === 'photo' || first?.type === 'video' || first?.type === 'sticker') && (
-        <ItemMedia variant="image">
+        <span className="size-8 shrink-0 overflow-hidden rounded-md *:size-full *:object-cover">
           <QuoteThumb item={first} />
-        </ItemMedia>
+        </span>
       )}
-      <ItemContent>
-        <ItemTitle>
+      <span className="grid min-w-0">
+        <span className="truncate font-medium">
           <span className="sr-only">Reply to </span>
           {name}
-        </ItemTitle>
-        <ItemDescription>{text}</ItemDescription>
-      </ItemContent>
-    </Item>
+        </span>
+        <span className="line-clamp-2 wrap-break-word">{text}</span>
+      </span>
+    </MessageQuote>
   )
 }
 
@@ -1227,7 +1267,7 @@ function isNotice(row: MessageRow) {
 /** 消息的占位：与消息列表同样的间距，气泡与一两行文字的气泡同样大小 */
 function MessagesSkeleton() {
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col justify-end gap-1 p-3">
+    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col justify-end gap-2 p-3">
       <BubbleSkeleton className="w-1/2" />
       <BubbleSkeleton className="w-2/5 self-end" />
       <BubbleSkeleton lines={2} className="w-3/5" />

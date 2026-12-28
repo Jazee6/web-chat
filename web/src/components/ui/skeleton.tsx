@@ -9,7 +9,7 @@ const skeletonVariants = cva('animate-pulse rounded-xl bg-muted', {
       avatar: 'rounded-full',
       control: 'rounded-4xl',
       // 与 BubbleContent 同样的边框、内边距与行高：里面放几行文字高度的空块，就和几行文字的气泡一样大
-      bubble: 'rounded-3xl border border-transparent px-3.5 py-2.5 text-sm leading-relaxed',
+      bubble: 'rounded-3xl border border-transparent px-3.5 py-1.75 text-base/snug md:text-sm/normal',
       // 相册里的一格：直角，圆角由相册的外框裁出
       media: 'rounded-none',
     },

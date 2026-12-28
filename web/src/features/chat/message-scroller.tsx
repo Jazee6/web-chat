@@ -100,7 +100,7 @@ function MessageScrollerContent({ className, ref, ...props }: ComponentProps<'di
       data-slot="message-scroller-content"
       role="log"
       aria-relevant="additions"
-      className={cn('flex h-max flex-col gap-1 p-3', className)}
+      className={cn('flex h-max flex-col gap-0.5 py-3', className)}
       {...props}
     />
   )
@@ -112,8 +112,9 @@ const messageScrollerItemVariants = cva(
   // content-visibility 带 paint 裁切，项本身不能有圆角，否则贴边的内容（右下角的 MessageFooter）会被圆角裁掉：
   // 高亮的圆角底色画在垫在内容下面的伪元素上。
   // 项内（日期、未读等提示与消息）与项间同样用 flex 间距排开：块布局里项内的外边距会折叠、项间不会，间距就对不齐。
+  // 左右的内边距放在项上而不是列表上：气泡的尾巴、上角的回应探出消息，不能被裁掉。
   // 高亮的淡出比动效节奏里最长的一档还长：它是停留后慢慢褪去，太快就成了一闪
-  'relative flex min-w-0 shrink-0 flex-col gap-1 not-supports-[font:-apple-system-body]:[contain-intrinsic-size:auto_10rem] not-supports-[font:-apple-system-body]:[content-visibility:auto] before:pointer-events-none before:absolute before:inset-0 before:-z-10 before:rounded-3xl before:bg-primary/15 before:opacity-0 before:transition-opacity before:duration-700 data-entering:animate-in data-entering:fade-in data-entering:duration-standard data-entering:ease-enter motion-safe:data-entering:slide-in-from-bottom-4',
+  'relative flex min-w-0 shrink-0 flex-col gap-1 px-3 not-supports-[font:-apple-system-body]:[contain-intrinsic-size:auto_10rem] not-supports-[font:-apple-system-body]:[content-visibility:auto] before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-0 before:-z-10 before:rounded-3xl before:bg-primary/15 before:opacity-0 before:transition-opacity before:duration-700 data-entering:animate-in data-entering:fade-in data-entering:duration-standard data-entering:ease-enter motion-safe:data-entering:slide-in-from-bottom-4',
   {
     variants: {
       variant: {
@@ -121,9 +122,15 @@ const messageScrollerItemVariants = cva(
         // 定位到的消息：短暂高亮
         highlighted: 'before:opacity-100',
       },
+      // 与上一条的间距：同一个消息组里紧挨着，另起一组时拉开
+      spacing: {
+        joined: '',
+        apart: 'pt-1.5',
+      },
     },
     defaultVariants: {
       variant: 'default',
+      spacing: 'apart',
     },
   },
 )
@@ -131,9 +138,15 @@ const messageScrollerItemVariants = cva(
 function MessageScrollerItem({
   messageId,
   variant = 'default',
+  spacing = 'apart',
+  transient = false,
   className,
   ...props
-}: ComponentProps<'div'> & { messageId: string } & VariantProps<typeof messageScrollerItemVariants>) {
+}: ComponentProps<'div'> & {
+  messageId: string
+  /** 接在末尾的临时项（正在输入），不是消息：它在时新消息插在它前面，照样算作追加 */
+  transient?: boolean
+} & VariantProps<typeof messageScrollerItemVariants>) {
   const controller = useController()
   const self = useRef<HTMLDivElement>(null)
   // 发件箱的消息发送成功后 messageId 会变，ref 随之重新挂载
@@ -152,9 +165,10 @@ function MessageScrollerItem({
       data-slot="message-scroller-item"
       data-message-id={messageId}
       data-variant={variant}
+      data-transient={transient || undefined}
       // 入场动画只播一次：内容可见性切换时不再重播
       onAnimationEnd={(e) => e.target === e.currentTarget && e.currentTarget.removeAttribute('data-entering')}
-      className={cn(messageScrollerItemVariants({ variant }), className)}
+      className={cn(messageScrollerItemVariants({ variant, spacing }), className)}
       {...props}
     />
   )

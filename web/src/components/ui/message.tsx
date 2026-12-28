@@ -1,4 +1,6 @@
 import * as React from 'react'
+import { mergeProps } from '@base-ui/react/merge-props'
+import { useRender } from '@base-ui/react/use-render'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from 'cn'
 
@@ -45,11 +47,39 @@ function MessageHeader({ className, ...props }: React.ComponentProps<'div'>) {
     <div
       data-slot="message-header"
       className={cn(
-        'flex max-w-full min-w-0 items-center px-3.5 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0',
+        '-mb-1.5 flex max-w-full min-w-0 items-center px-3.5 text-xs font-medium text-muted-foreground group-has-data-[variant=ghost]/message:px-0',
         className,
       )}
       {...props}
     />
+  )
+}
+
+/**
+ * 被回复的消息：气泡上方的一个描边小气泡，用细线连到下面的回复。
+ * 细线从小气泡外侧的中间拐下去，盖住 MessageContent 的间距，到回复的上沿为止
+ */
+function MessageQuote({ className, render, ...props }: useRender.ComponentProps<'div'>) {
+  return (
+    <div
+      data-slot="message-quote"
+      className="relative -mb-1 flex max-w-[80%] min-w-0 before:absolute before:top-1/2 before:-bottom-1 before:w-3 before:border-border group-data-[align=end]/message:pe-6 group-data-[align=end]/message:before:end-2 group-data-[align=end]/message:before:rounded-se-xl group-data-[align=end]/message:before:border-e-2 group-data-[align=end]/message:before:border-t-2 group-data-[align=start]/message:ps-6 group-data-[align=start]/message:before:start-2 group-data-[align=start]/message:before:rounded-ss-xl group-data-[align=start]/message:before:border-s-2 group-data-[align=start]/message:before:border-t-2"
+    >
+      {useRender({
+        defaultTagName: 'div',
+        props: mergeProps<'div'>(
+          {
+            className: cn(
+              'flex max-w-full min-w-0 items-center gap-2 rounded-2xl border px-3 py-1.5 text-start text-xs text-muted-foreground transition-colors outline-none [button]:cursor-pointer [button]:hover:bg-muted [button]:focus-visible:border-ring [button]:focus-visible:ring-[3px] [button]:focus-visible:ring-ring/50',
+              className,
+            ),
+          },
+          props,
+        ),
+        render,
+        state: { slot: 'message-quote-content' },
+      })}
+    </div>
   )
 }
 
@@ -77,4 +107,4 @@ function MessageFooter({
   return <div data-slot="message-footer" data-variant={variant} className={cn(messageFooterVariants({ variant }), className)} {...props} />
 }
 
-export { MessageGroup, Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader }
+export { MessageGroup, Message, MessageAvatar, MessageContent, MessageFooter, MessageHeader, MessageQuote }

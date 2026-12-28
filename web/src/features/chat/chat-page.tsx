@@ -25,13 +25,11 @@ import { inPip, openPip, pipSupported } from '@/features/pip/pip'
 import { useSecretDialog, useSecretEpoch } from '@/features/secret/queries'
 import { PlayerSlot } from '@/features/voice/player-bar'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { useUsers } from '@/hooks/use-users'
 import { formatPresence } from '@/lib/format'
 import { fadeInOutMotion } from '@/lib/presence'
 import { topics } from '@/sync/bridge'
 import { useLiveQuery } from '@/sync/live-query'
-import { typingText } from '@/lib/typing-text'
-import { usePresence, useTyping } from '@/sync/transient'
+import { usePresence } from '@/sync/transient'
 import type { ComposeTarget } from './compose'
 import { useGroupDialog, useViewChat } from './hooks'
 import { MessageList } from './message-list'
@@ -77,7 +75,6 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
   // 恢复草稿里的回复目标；用户已经选了别的目标就不动
   const restoreReply = (t: ComposeTarget) => setTarget((cur) => cur ?? t)
   const presence = usePresence(peerId)
-  const typing = useTyping(chatId)
   useDocumentTitle(peer?.name)
 
   if (missing) return <ChatNotFound />
@@ -98,11 +95,7 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
                 {secret && <LockIcon className="size-3.5 shrink-0 text-primary" aria-label="Secret chat" />}
                 <span className="truncate text-sm font-medium">{peer.name}</span>
               </h1>
-              {typing.length > 0 ? (
-                <span className="truncate text-xs/4 text-muted-foreground shimmer">{typingText(typing, null)}</span>
-              ) : presence ? (
-                <span className="truncate text-xs/4 text-muted-foreground">{formatPresence(presence)}</span>
-              ) : null}
+              {presence && <span className="truncate text-xs/4 text-muted-foreground">{formatPresence(presence)}</span>}
             </div>
           </HeaderLink>
         ) : (
@@ -148,8 +141,6 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
   // 恢复草稿里的回复目标；用户已经选了别的目标就不动
   const restoreReply = (t: ComposeTarget) => setTarget((cur) => cur ?? t)
   const member = dialog?.status === 'member'
-  const typing = useTyping(chatId)
-  const users = useUsers()
   // 群组通话只在顶层窗口里进行；画中画里不显示横条与通话按钮
   const groupCall = useGroupCallOf(chatId)
   const banner = member && !inPip && groupCall !== null
@@ -166,9 +157,7 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
             <UserAvatar name={dialog.title} image={null} />
             <div className="grid min-w-0">
               <h1 className="truncate text-sm font-medium">{dialog.title}</h1>
-              {member && typing.length > 0 ? (
-                <span className="truncate text-xs/4 text-muted-foreground shimmer">{typingText(typing, users)}</span>
-              ) : member && count ? (
+              {member && count ? (
                 <span className="truncate text-xs/4 text-muted-foreground">{count === 1 ? '1 member' : `${count} members`}</span>
               ) : null}
             </div>
