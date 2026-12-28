@@ -21,7 +21,7 @@
 
 ## 表结构迁移
 
-从 1.0 起，所有数据只做前向迁移，不再重置（见 [ADR-0013](../adr/0013-forward-only-migrations-after-1-0.md)）。1.0 发布之前，v1 基线仍然可以直接修改。
+从 1.0 起，所有数据只做前向迁移，不再重置（见 [ADR-0013](../adr/0013-forward-only-migrations-after-1-0.md)）：改表时在末尾追加一步，已有的步骤不再修改。
 
 - **D1**：`wrangler d1 migrations`。升级 better-auth 后运行 `bun run gen-auth-schema`：它先在内存库上执行已有的迁移，再只输出还缺的 SQL；有输出时存为下一个编号的迁移文件。
 - **DO**：`UserDO` 与 `ChatDO` 各有一个 `MIGRATIONS` 数组，第 i 项把表结构从版本 i 升到 i + 1。版本号存在 DO 的 KV 里（DO SQLite 不允许 `PRAGMA user_version`）。唤醒时 `migrate()` 只执行比版本号新的步骤，并且全部放在一个事务里，版本号一致时什么都不做。迁移的写入不计入测试里的 `rowsWritten`。版本号比代码新时拒绝启动。
@@ -117,11 +117,11 @@ CREATE TABLE stickers (                        -- 我的贴纸：最多 MAX_STIC
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE key_packages (                    -- 秘密聊天：本账号各设备上传的 MLS KeyPackage（4 个一次性 + 1 个备用）
-  ref         TEXT PRIMARY KEY,
   device_id   TEXT NOT NULL,
+  ref         TEXT NOT NULL,                   -- 客户端生成，与它本地保存的私钥对应
   data        TEXT NOT NULL,                   -- base64 编码的 KeyPackage
   last_resort INTEGER NOT NULL,                -- 0 一次性 / 1 最后备用
-  created_at  INTEGER NOT NULL
+  PRIMARY KEY (device_id, ref)
 ) STRICT, WITHOUT ROWID;
 ```
 

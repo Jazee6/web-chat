@@ -89,4 +89,4 @@ flowchart LR
 - **单线程 + 输入门（Input Gate）**：`ChatDO` 内 `seq` / `chat_pts` 的分配天然串行，不需要锁。
 - **输出门（Output Gate）**：SQLite 写入确认持久化之前，响应不会发出。客户端收到 `seq` 就意味着消息已落盘。
 - **同步 SQL**：`ctx.storage.sql.exec` 是同步调用，单次事件内的多条写入天然原子（隐式事务）。
-- **序号不落计数器行**：`top_seq` / `chat_pts` / `user_pts` 在对象唤醒时（`blockConcurrencyWhile`）用 `max()` 查询恢复（`messages` 走 `pts` 索引，`dialogs` 表很小，直接扫描），之后只保存在内存里。这样每条消息少写一行。
+- **序号不落计数器行**：`top_seq` / `chat_pts` 在 `ChatDO` 的构造函数里、`user_pts` 在第一次用到时，用 `max()` 查询恢复（同步查询，不需要 `blockConcurrencyWhile`；`messages` 走主键与 `pts` 索引，`UserDO` 的几张表很小，直接扫描），之后只保存在内存里。这样每条消息少写一行。

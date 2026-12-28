@@ -122,7 +122,7 @@ export const MAX_CIPHER_LENGTH = 24 * 1024
 export const SEALED_MEDIA_OVERHEAD = 28
 /** 一个 MLS 提交或 Welcome（base64）的长度上限 */
 export const MAX_MLS_LENGTH = 24 * 1024
-/** 一个 KeyPackage（base64）的长度上限；套件 1 的约 430 个字符 */
+/** 一个 KeyPackage（base64）的长度上限；套件 1 的约 550 个字符，随 ID 长短略有出入 */
 export const MAX_KEY_PACKAGE_LENGTH = 2048
 /** 每台设备在服务端放多少个一次性 KeyPackage，用到不足一半时补齐；另有一个可重复使用的最后备用 */
 export const KEY_PACKAGES_PER_DEVICE = 4

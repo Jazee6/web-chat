@@ -78,6 +78,10 @@ type WsAttachment = {
   visible: boolean // 任一标签页可见，由 presence.update 上报
   hidden_at: number // 最近一次变为不可见的时间，用来得出最后上线时间
   viewing: string[] // 可见标签页正在查看的会话（最多 10 个）
+  // 连接时的 IP 与大致位置，断开时才写进设备行
+  ip: string | null
+  country: string | null
+  city: string | null
 }
 ```
 
@@ -91,7 +95,7 @@ type WsAttachment = {
 - **密钥**：公钥是 var `VAPID_PUBLIC_KEY`，构建时注入前端（`@/lib/deploy`），浏览器订阅时直接使用；私钥是机密 `VAPID_PRIVATE_KEY`（base64url 的 32 字节 d），开发与生产共用一对。`sub` 用 `BETTER_AUTH_URL`，不暴露个人邮箱。推送是可选的：没有公钥时前端不订阅、不提示开启通知（设置里显示服务器没有配置推送），服务端把残留的订阅当作失效清除。
 - **订阅**：属于设备，存在 `UserDO.devices.push`。客户端每次连接都用 `push.set` 上报（`null` 表示不接收），订阅没变时不写库。endpoint 只接受已知推送服务的域名（FCM、Mozilla、Apple、WNS），免得被拿来让 `UserDO` 向任意地址发请求。设备被移除时一并清除。
 - **何时推送**：扇出落到 `UserDO` 后，只要有一台设备在前台（沿用在线判定，心跳过期的不算）就不推，否则推给所有订阅了的设备。推送不拖慢扇出：`onChatEvents` 先返回，推送放在 `waitUntil` 里。静音的对话只推提及我（或回复我）的新消息，撤回、编辑的静默替换也不推。
-  - 推送的新消息：普通消息、媒体消息，以及把自己拉进群（`chat_create`、`members_add`）、移出群（`member_remove`）的服务消息。
+  - 推送的新消息：普通消息、媒体消息，以及把自己拉进群（`chat_create`、`members_add`）、移出群（`member_remove`）、发起群组通话（`group_call`）与开始秘密聊天（`secret_create`）的服务消息。
   - 一批事件里每个会话只推一次，取最新的一条。通知的 `tag` 是 `chat_id`，一个会话只保留一条通知；请求带 `Topic`（会话 ID 的哈希），设备离线时推送服务里同一会话只留最新一条。
   - 对话的最后一条消息被撤回或编辑、且仍未读时，推一条 `silent` 通知替换原通知（`Urgency: normal`，不提醒）。只有摘要真的变了（对话行的 `chat_pts` 前移到了这条变更）才替换，所以回应从不推送。已读之后不再推，免得在通知中心里重新冒出来。关闭通知预览时通知里本来就没有正文，不推。
   - 扇出重试的事件（`pts` 不大于对话行原来的 `chat_pts`）不再推送，免得重复提醒。

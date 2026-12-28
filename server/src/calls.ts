@@ -9,13 +9,13 @@ export const TURN_TTL_S = 24 * 60 * 60
 
 type TurnEnv = { TURN_KEY_ID?: string; TURN_KEY_API_TOKEN?: string }
 
+/** TURN 凭据请求超时：防止 DO 长时间挂起计费（见 08-free-tier-budget.md） */
+const TURN_TIMEOUT_MS = 8_000
+
 /**
  * 签发一组 TURN 凭据。浏览器屏蔽 53 端口，不做 trickle ICE 时这个地址只会白白等到超时，去掉它。
  * 没有配置时返回 STUN；签发失败返回 null（只记日志），由调用方退回 STUN 并尽快重试
  */
-/** TURN 凭据请求超时：防止 DO 长时间挂起计费（见 08-free-tier-budget.md） */
-const TURN_TIMEOUT_MS = 8_000
-
 export async function fetchIceServers(env: TurnEnv): Promise<IceServer[] | null> {
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return STUN_ONLY
   try {
