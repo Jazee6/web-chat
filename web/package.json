@@ -19,7 +19,6 @@
     "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-router": "^1.172.1",
-    "@tanstack/react-table": "^9.3.8",
     "better-auth": "~1.7.32",
     "class-variance-authority": "^0.7.1",
     "cmdk": "^1.1.1",

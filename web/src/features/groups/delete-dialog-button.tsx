@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { Trash2Icon } from 'lucide-react'
 
+import { InfoRow } from '@/components/info-list'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -18,15 +19,21 @@ import { toast } from '@/components/ui/toast'
 import { call } from '@/sync/client'
 import { opErrorMessage } from './errors'
 
-/** 删除只读对话：所有设备同步移除 */
-export function DeleteDialogButton({ chatId, title }: { chatId: string; title: string }) {
+/** 删除只读对话：所有设备同步移除。row：显示成分组列表里的一行 */
+export function DeleteDialogButton({ chatId, title, row = false }: { chatId: string; title: string; row?: boolean }) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button variant="destructive" onClick={() => setOpen(true)}>
-        <Trash2Icon data-icon="inline-start" />
-        Delete chat
-      </Button>
+      {row ? (
+        <InfoRow icon={<Trash2Icon />} destructive onClick={() => setOpen(true)}>
+          Delete chat
+        </InfoRow>
+      ) : (
+        <Button variant="destructive" onClick={() => setOpen(true)}>
+          <Trash2Icon data-icon="inline-start" />
+          Delete chat
+        </Button>
+      )}
       <DeleteDialogAlert chatId={chatId} title={title} open={open} onOpenChange={setOpen} />
     </>
   )

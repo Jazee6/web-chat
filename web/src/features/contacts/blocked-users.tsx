@@ -12,16 +12,11 @@ export function BlockedUsers() {
 
   return (
     <FieldSet>
-      <FieldLegend>Blocked users</FieldLegend>
-      <FieldDescription>
-        {blocked?.length === 0
-          ? 'You haven’t blocked anyone. To block someone, open their profile.'
-          : 'They can’t message you, add you to groups, or see when you’re online.'}
-      </FieldDescription>
+      <FieldLegend variant="inset">Blocked users</FieldLegend>
       {blocked === undefined ? (
         // 与下面的一行同样大小
-        <ItemGroup>
-          <Item variant="outline" size="sm">
+        <ItemGroup variant="inset">
+          <Item size="row">
             <ItemMedia>
               <Skeleton variant="avatar" className="size-6" />
             </ItemMedia>
@@ -35,9 +30,9 @@ export function BlockedUsers() {
         </ItemGroup>
       ) : (
         blocked.length > 0 && (
-          <ItemGroup>
+          <ItemGroup variant="inset">
             {blocked.map((user) => (
-              <Item key={user.id} variant="outline" size="sm">
+              <Item key={user.id} size="row">
                 <ItemMedia>
                   <UserAvatar name={user.name} image={user.image} size="sm" />
                 </ItemMedia>
@@ -52,6 +47,11 @@ export function BlockedUsers() {
           </ItemGroup>
         )
       )}
+      <FieldDescription className="px-4 text-xs">
+        {blocked?.length === 0
+          ? 'You haven’t blocked anyone. To block someone, open their profile.'
+          : 'They can’t message you, add you to groups, or see when you’re online.'}
+      </FieldDescription>
     </FieldSet>
   )
 }

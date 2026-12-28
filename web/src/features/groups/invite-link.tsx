@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
-import { CopyIcon, RotateCcwIcon, ShareIcon } from 'lucide-react'
+import { CopyIcon, LinkIcon, RotateCcwIcon, ShareIcon } from 'lucide-react'
 import { invitePath } from 'shared/protocol'
 
+import { InfoRow, InfoSection } from '@/components/info-list'
+import { SkeletonText } from '@/components/skeleton-text'
 import { Alert, AlertAction, AlertDescription } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -15,11 +17,9 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Item, ItemContent, ItemGroup, ItemMedia } from '@/components/ui/item'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { OpFailure, call, useConnectionStatus } from '@/sync/client'
 import { opErrorMessage } from './errors'
 
@@ -60,31 +60,27 @@ export function InviteLink({ chatId, isOwner, title }: { chatId: string; isOwner
   const share = () => url && navigator.share({ title, url }).catch(() => {})
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-medium">Invite link</h2>
-        {isOwner && code && <ResetButton chatId={chatId} onReset={setCode} />}
-      </div>
+    <InfoSection title="Invite link" footer="Anyone with this link can join and see the whole chat history.">
       {url ? (
-        <InputGroup>
-          <InputGroupInput readOnly value={url} aria-label="Invite link" onFocus={(e) => e.currentTarget.select()} />
-          <InputGroupAddon align="inline-end">
-            <Tooltip>
-              <TooltipTrigger render={<InputGroupButton size="icon-xs" aria-label="Copy link" onClick={() => void copy()} />}>
-                <CopyIcon />
-              </TooltipTrigger>
-              <TooltipContent>Copy link</TooltipContent>
-            </Tooltip>
-            {'share' in navigator && (
-              <Tooltip>
-                <TooltipTrigger render={<InputGroupButton size="icon-xs" aria-label="Share link" onClick={() => void share()} />}>
-                  <ShareIcon />
-                </TooltipTrigger>
-                <TooltipContent>Share link</TooltipContent>
-              </Tooltip>
-            )}
-          </InputGroupAddon>
-        </InputGroup>
+        <ItemGroup variant="inset">
+          <Item size="row">
+            <ItemMedia variant="icon">
+              <LinkIcon />
+            </ItemMedia>
+            <ItemContent className="min-w-0">
+              <span className="truncate text-muted-foreground select-all">{url}</span>
+            </ItemContent>
+          </Item>
+          <InfoRow icon={<CopyIcon />} onClick={() => void copy()}>
+            Copy link
+          </InfoRow>
+          {'share' in navigator && (
+            <InfoRow icon={<ShareIcon />} onClick={() => void share()}>
+              Share link
+            </InfoRow>
+          )}
+          {isOwner && <ResetRow chatId={chatId} onReset={setCode} />}
+        </ItemGroup>
       ) : status === 'offline' ? (
         <Alert role="status">
           <AlertDescription>Connect to the internet to see the invite link.</AlertDescription>
@@ -106,14 +102,20 @@ export function InviteLink({ chatId, isOwner, title }: { chatId: string; isOwner
           </AlertAction>
         </Alert>
       ) : (
-        <Skeleton variant="control" className="h-9" />
+        // 链接与复制两行；群主的重置、支持时的分享各多一行
+        <ItemGroup variant="inset">
+          {Array.from({ length: 2 + ('share' in navigator ? 1 : 0) + (isOwner ? 1 : 0) }, (_, i) => (
+            <Item key={i} size="row">
+              <SkeletonText className="w-40 text-base md:text-sm" />
+            </Item>
+          ))}
+        </ItemGroup>
       )}
-      <p className="text-sm text-muted-foreground">Anyone with this link can join and see the whole chat history.</p>
-    </section>
+    </InfoSection>
   )
 }
 
-function ResetButton({ chatId, onReset }: { chatId: string; onReset: (code: string) => void }) {
+function ResetRow({ chatId, onReset }: { chatId: string; onReset: (code: string) => void }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
 
@@ -131,10 +133,7 @@ function ResetButton({ chatId, onReset }: { chatId: string; onReset: (code: stri
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={<Button variant="outline" size="sm" />}>
-        <RotateCcwIcon data-icon="inline-start" />
-        Reset
-      </AlertDialogTrigger>
+      <AlertDialogTrigger render={<InfoRow icon={<RotateCcwIcon />} destructive />}>Reset link</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Reset the invite link?</AlertDialogTitle>

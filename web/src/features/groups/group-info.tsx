@@ -1,12 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
-import { ArrowLeftIcon, EllipsisIcon, LogOutIcon, PencilIcon, UserMinusIcon, UserPlusIcon } from 'lucide-react'
+import { ChevronLeftIcon, EllipsisIcon, LogOutIcon, PencilIcon, PhoneIcon, UserMinusIcon, UserPlusIcon } from 'lucide-react'
 import { MAX_GROUP_MEMBERS, MAX_TITLE_LENGTH, isGroupChatId, type UserProfile } from 'shared/protocol'
 import * as v from 'valibot'
 
-import { DataTable, DataTableSkeleton } from '@/components/data-table'
+import { InfoAction, InfoActions, InfoHero, InfoRow, InfoSection } from '@/components/info-list'
+import { InfoPage } from '@/components/info-page'
 import { ResponsiveDialog, type DialogFooterComponent } from '@/components/responsive-dialog'
 import { SkeletonText } from '@/components/skeleton-text'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -21,20 +21,20 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
+import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
 import { UserAvatar } from '@/components/user-avatar'
 import { useMe } from '@/features/auth/me'
+import { useGroupCallAction } from '@/features/calls/use-call-actions'
 import { ChatNotFound } from '@/features/chat/chat-page'
 import { useGroupDialog, useViewChat } from '@/features/chat/hooks'
+import { MuteAction } from '@/features/dialogs/mute-action'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { topics } from '@/sync/bridge'
 import { call } from '@/sync/client'
@@ -44,7 +44,6 @@ import { DeleteDialogButton } from './delete-dialog-button'
 import { InviteLink } from './invite-link'
 import { membersErrorMessage, opErrorMessage } from './errors'
 import { MemberPicker } from './member-picker'
-import { PlayerSlot } from '@/features/voice/player-bar'
 
 type MemberRow = { user_id: string; role: 'owner' | 'member'; joined_at: number; name: string | null; image: string | null }
 
@@ -58,72 +57,52 @@ const MEMBERS_SQL = `
 export function GroupInfoPage({ chatId }: { chatId: string }) {
   const valid = isGroupChatId(chatId)
   useViewChat(chatId, valid)
-  const { isMobile } = useSidebar()
   const dialog = useGroupDialog(chatId)
   useDocumentTitle(dialog?.title)
 
   if (!valid || dialog === null) return <ChatNotFound />
 
   return (
-    <div className="flex h-svh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 px-3">
-        {/* 手机上只留返回：左栏在这里只是个抽屉，和返回并排容易混淆 */}
-        {!isMobile && <SidebarTrigger />}
+    <InfoPage
+      title="Group info"
+      back={
         <Button
-          variant="ghost"
-          size="icon-sm"
+          variant="glass"
+          size="icon-lg"
           aria-label="Back to chat"
           nativeButton={false}
           render={<Link to="/c/$chatId" params={{ chatId }} />}
         >
-          <ArrowLeftIcon />
+          <ChevronLeftIcon className="size-5" />
         </Button>
-        <h1 className="truncate font-medium">Group info</h1>
-        <PlayerSlot />
-      </header>
-      <ScrollArea className="min-h-0 flex-1">
-        <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 p-4">
-          {dialog === undefined ? (
-            <ProfileSkeleton />
-          ) : dialog.status === 'member' ? (
-            <MemberView chatId={chatId} title={dialog.title} />
-          ) : (
-            <>
-              <Profile title={dialog.title} subtitle={null} />
-              <Alert role="status">
-                <AlertDescription>You’re no longer a member of this group.</AlertDescription>
-              </Alert>
-              <div>
-                <DeleteDialogButton chatId={chatId} title={dialog.title} />
-              </div>
-            </>
-          )}
-        </div>
-      </ScrollArea>
-    </div>
+      }
+    >
+      {dialog === undefined ? (
+        <HeroSkeleton />
+      ) : dialog.status === 'member' ? (
+        <MemberView chatId={chatId} title={dialog.title} />
+      ) : (
+        <>
+          <InfoHero name={dialog.title} image={null} />
+          <Alert role="status">
+            <AlertDescription>You’re no longer a member of this group.</AlertDescription>
+          </Alert>
+          <ItemGroup variant="inset">
+            <DeleteDialogButton chatId={chatId} title={dialog.title} row />
+          </ItemGroup>
+        </>
+      )}
+    </InfoPage>
   )
 }
 
-function Profile({ title, subtitle, action }: { title: string; subtitle: string | null; action?: ReactNode }) {
+/** 与 InfoHero 同样的头像和两行文字 */
+function HeroSkeleton() {
   return (
-    <div className="flex items-center gap-3">
-      <UserAvatar name={title} image={null} size="lg" />
-      <div className="grid min-w-0 flex-1">
-        <h2 className="truncate text-lg font-semibold">{title}</h2>
-        {subtitle && <span className="text-sm text-muted-foreground">{subtitle}</span>}
-      </div>
-      {action}
-    </div>
-  )
-}
-
-/** 与 Profile 同样的头像和两行文字 */
-function ProfileSkeleton() {
-  return (
-    <div className="flex items-center gap-3">
-      <Skeleton variant="avatar" className="size-10 shrink-0" />
-      <div className="grid min-w-0 flex-1">
-        <SkeletonText className="w-40 text-lg" />
+    <div className="flex flex-col items-center gap-3">
+      <Skeleton variant="avatar" className="size-24" />
+      <div className="flex w-full flex-col items-center gap-0.5">
+        <SkeletonText className="w-40 text-2xl" />
         <SkeletonText className="w-20 text-sm" />
       </div>
     </div>
@@ -134,40 +113,40 @@ function MemberView({ chatId, title }: { chatId: string; title: string }) {
   const me = useMe()
   const members = useLiveQuery<MemberRow>(MEMBERS_SQL, [chatId], [topics.members(chatId), topics.users])
   const [dialog, setDialog] = useState<'title' | 'add' | null>(null)
+  const { label: callLabel, ...callAction } = useGroupCallAction(chatId)
   const isOwner = members?.some((m) => m.user_id === me.id && m.role === 'owner') ?? false
   const count = members?.length ?? 0
 
   return (
     <>
-      <Profile
-        title={title}
-        subtitle={members ? (count === 1 ? '1 member' : `${count} members`) : null}
-        action={
-          isOwner && (
-            <Button variant="outline" size="sm" onClick={() => setDialog('title')}>
-              <PencilIcon data-icon="inline-start" />
-              Rename
-            </Button>
-          )
-        }
-      />
+      <InfoHero name={title} image={null}>
+        {members && <span>{count === 1 ? '1 member' : `${count} members`}</span>}
+      </InfoHero>
+
+      <InfoActions>
+        <InfoAction label={callLabel} {...callAction}>
+          <PhoneIcon />
+        </InfoAction>
+        <MuteAction chatId={chatId} />
+        <InfoAction label="Add" aria-label="Add members" disabled={!members || count >= MAX_GROUP_MEMBERS} onClick={() => setDialog('add')}>
+          <UserPlusIcon />
+        </InfoAction>
+        {isOwner && (
+          <InfoAction label="Rename" onClick={() => setDialog('title')}>
+            <PencilIcon />
+          </InfoAction>
+        )}
+      </InfoActions>
+
+      <InfoSection title="Members">
+        <MemberList chatId={chatId} members={members} isOwner={isOwner} />
+      </InfoSection>
 
       <InviteLink chatId={chatId} isOwner={isOwner} title={title} />
 
-      <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-medium">Members</h2>
-          <Button variant="outline" size="sm" disabled={!members || count >= MAX_GROUP_MEMBERS} onClick={() => setDialog('add')}>
-            <UserPlusIcon data-icon="inline-start" />
-            Add members
-          </Button>
-        </div>
-        <MembersTable chatId={chatId} members={members} isOwner={isOwner} />
-      </section>
-
-      <div>
-        <LeaveButton chatId={chatId} title={title} members={members ?? []} isOwner={isOwner} />
-      </div>
+      <ItemGroup variant="inset">
+        <LeaveRow chatId={chatId} title={title} members={members ?? []} isOwner={isOwner} />
+      </ItemGroup>
 
       <ResponsiveDialog
         open={dialog === 'title'}
@@ -191,79 +170,78 @@ function MemberView({ chatId, title }: { chatId: string; title: string }) {
   )
 }
 
-// ---------- 成员表 ----------
+// ---------- 成员 ----------
 
-const features = tableFeatures({})
-const column = createColumnHelper<typeof features, MemberRow>()
-
-/** members 还没取到时显示同样表头、同样行高的占位 */
-function MembersTable({ chatId, members, isOwner }: { chatId: string; members: MemberRow[] | undefined; isOwner: boolean }) {
+function MemberList({ chatId, members, isOwner }: { chatId: string; members: MemberRow[] | undefined; isOwner: boolean }) {
   const me = useMe()
   // 每次移除一个新的 random_id；同一次移除的重试沿用它
   const [removing, setRemoving] = useState<{ member: MemberRow; rid: number } | null>(null)
 
-  const columns = column.columns([
-    column.accessor('name', {
-      header: 'Name',
-      // 别人的名字点进资料页（加联系人、拉黑都在那里）
-      cell: ({ row }) =>
-        row.original.user_id === me.id ? (
-          <div className="flex min-w-0 items-center gap-2">
-            <UserAvatar name={row.original.name} image={row.original.image} size="sm" />
-            <span className="truncate">You</span>
-          </div>
-        ) : (
-          <Link to="/u/$userId" params={{ userId: row.original.user_id }} className="flex min-w-0 items-center gap-2">
-            <UserAvatar name={row.original.name} image={row.original.image} size="sm" />
-            <span className="truncate">{row.original.name ?? '…'}</span>
-          </Link>
-        ),
-    }),
-    column.accessor('role', {
-      header: 'Role',
-      cell: ({ getValue }) => (getValue() === 'owner' ? <Badge variant="secondary">Owner</Badge> : null),
-    }),
-    column.display({
-      id: 'actions',
-      header: () => <span className="sr-only">Actions</span>,
-      // 操作靠最右
-      cell: ({ row }) =>
-        isOwner && row.original.user_id !== me.id ? (
-          <div className="flex justify-end">
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label="Member actions" />}>
-                <EllipsisIcon />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem variant="destructive" onClick={() => setRemoving({ member: row.original, rid: randomId() })}>
-                  <UserMinusIcon />
-                  Remove from group
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        ) : null,
-    }),
-  ])
-
-  const table = useTable({ features, columns, data: members ?? [], getRowId: (row) => row.user_id })
-
+  if (!members) {
+    return (
+      <ItemGroup variant="inset">
+        {[0, 1].map((i) => (
+          <Item key={i} size="row">
+            <Skeleton variant="avatar" className="size-8 shrink-0" />
+            <SkeletonText className="w-32 text-base md:text-sm" />
+          </Item>
+        ))}
+      </ItemGroup>
+    )
+  }
   return (
     <>
-      {members ? (
-        <DataTable table={table} />
-      ) : (
-        <DataTableSkeleton
-          table={table}
-          rows={2}
-          cells={[
-            <div key="name" className="flex items-center gap-2">
-              <Skeleton variant="avatar" className="size-6 shrink-0" />
-              <SkeletonText className="w-24 text-sm" />
-            </div>,
-          ]}
-        />
-      )}
+      <ItemGroup variant="inset">
+        {members.map((member) => {
+          const mine = member.user_id === me.id
+          return (
+            <Item key={member.user_id} size="row" role="listitem" className={mine ? undefined : 'has-[a:hover]:bg-foreground/5'}>
+              <ItemMedia>
+                <UserAvatar name={member.name} image={member.image} />
+              </ItemMedia>
+              <ItemContent className="min-w-0">
+                {mine ? (
+                  <span className="truncate">You</span>
+                ) : (
+                  // 别人的整行点进资料页（加联系人、拉黑都在那里）；菜单按钮叠在上面
+                  <Link
+                    to="/u/$userId"
+                    params={{ userId: member.user_id }}
+                    className="truncate outline-none after:absolute after:inset-0 focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
+                  >
+                    {member.name ?? '…'}
+                  </Link>
+                )}
+              </ItemContent>
+              <ItemActions>
+                {member.role === 'owner' && <span className="text-sm text-muted-foreground">Owner</span>}
+                {isOwner && !mine && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="relative"
+                          aria-label={member.name ? `Actions for ${member.name}` : 'Member actions'}
+                        />
+                      }
+                    >
+                      <EllipsisIcon />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem variant="destructive" onClick={() => setRemoving({ member, rid: randomId() })}>
+                        <UserMinusIcon />
+                        Remove from group
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </ItemActions>
+            </Item>
+          )
+        })}
+      </ItemGroup>
       <RemoveMemberDialog chatId={chatId} target={removing} onClose={() => setRemoving(null)} />
     </>
   )
@@ -317,7 +295,7 @@ function RemoveMemberDialog({
 
 // ---------- 退出 ----------
 
-function LeaveButton({ chatId, title, members, isOwner }: { chatId: string; title: string; members: MemberRow[]; isOwner: boolean }) {
+function LeaveRow({ chatId, title, members, isOwner }: { chatId: string; title: string; members: MemberRow[]; isOwner: boolean }) {
   const me = useMe()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -341,10 +319,7 @@ function LeaveButton({ chatId, title, members, isOwner }: { chatId: string; titl
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={<Button variant="destructive" />}>
-        <LogOutIcon data-icon="inline-start" />
-        Leave group
-      </AlertDialogTrigger>
+      <AlertDialogTrigger render={<InfoRow icon={<LogOutIcon />} destructive />}>Leave group</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Leave “{title}”?</AlertDialogTitle>

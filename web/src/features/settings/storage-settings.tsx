@@ -50,7 +50,7 @@ export function StorageSettings() {
   if (!state) {
     return (
       <div className="px-4 pb-4 md:p-0">
-        <FieldGroup>
+        <FieldGroup variant="inset">
           <FieldSkeleton lines={2}>
             <Skeleton variant="control" className="h-9 w-20" />
           </FieldSkeleton>
@@ -64,7 +64,7 @@ export function StorageSettings() {
 
   return (
     <div className="px-4 pb-4 md:p-0">
-      <FieldGroup>
+      <FieldGroup variant="inset">
         <Field orientation="horizontal">
           <FieldContent>
             <FieldLabel htmlFor="cache-limit">Media cache limit</FieldLabel>

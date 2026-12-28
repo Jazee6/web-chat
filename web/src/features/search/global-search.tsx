@@ -30,15 +30,21 @@ import { dialogNameFilter, messageSearch, type MessageHit } from './sql'
 /** 消息结果每次加载的条数 */
 const PAGE = 50
 
-/** 对话列表的搜索框：桌面端在顶部，手机上浮在底部（glass）；Esc 清空 */
+/** 对话列表与联系人的搜索框：桌面端在顶部，手机上浮在底部（glass）；Esc 清空 */
 export function SearchField({
   value,
   onChange,
   variant,
+  placeholder = 'Search',
+  label = 'Search chats and messages',
+  autoFocus,
 }: {
   value: string
   onChange: (value: string) => void
   variant?: ComponentProps<typeof InputGroup>['variant']
+  placeholder?: string
+  label?: string
+  autoFocus?: boolean
 }) {
   return (
     <InputGroup variant={variant}>
@@ -46,8 +52,9 @@ export function SearchField({
         <SearchIcon />
       </InputGroupAddon>
       <InputGroupInput
-        placeholder="Search"
-        aria-label="Search chats and messages"
+        autoFocus={autoFocus}
+        placeholder={placeholder}
+        aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -164,7 +171,7 @@ function ContactHitItem({ contact }: { contact: ContactRow }) {
           if (isMobile) setOpenMobile(false)
         }}
       >
-        <UserAvatar name={contact.name} image={contact.image} />
+        <UserAvatar name={contact.name} image={contact.image} size="lg" />
         <span className="truncate font-medium">{contact.name ?? ' '}</span>
       </SidebarMenuButton>
     </SidebarMenuItem>
@@ -188,13 +195,13 @@ function MessageHitItem({ hit, terms }: { hit: MessageHit; terms: string[] }) {
           if (isMobile) setOpenMobile(false)
         }}
       >
-        <UserAvatar name={hit.name} image={hit.image} />
+        <UserAvatar name={hit.name} image={hit.image} size="lg" />
         <div className="grid min-w-0 flex-1 gap-0.5">
           <div className="flex items-baseline justify-between gap-2">
             <span className="truncate font-medium">{hit.name ?? ' '}</span>
             <span className="shrink-0 text-xs text-muted-foreground">{formatDialogDate(hit.date)}</span>
           </div>
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground md:text-xs">
             {hit.kind === 'media' && <FileIcon className="size-3 shrink-0" />}
             {/* 发送者名字长时截断它自己，不把命中处挤出可见范围 */}
             {sender && <span className="max-w-1/3 shrink-0 truncate">{sender}:</span>}

@@ -29,7 +29,7 @@ export function NotificationsSettings() {
   if (rows === undefined) {
     return (
       <div className="px-4 pb-4 md:p-0">
-        <FieldGroup>
+        <FieldGroup variant="inset">
           <FieldSkeleton lines={1}>
             <Skeleton variant="control" className="h-[18.4px] w-8" />
           </FieldSkeleton>
@@ -45,7 +45,7 @@ export function NotificationsSettings() {
   const preview = stored === null ? DEFAULT_SETTINGS.notification_preview : stored === 1
   return (
     <div className="px-4 pb-4 md:p-0">
-      <FieldGroup>
+      <FieldGroup variant="inset">
         <DevicePushField />
         <PreviewField preview={preview} />
       </FieldGroup>

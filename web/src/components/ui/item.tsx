@@ -6,15 +6,20 @@ import { cn } from 'cn'
 
 import { Separator } from '@/components/ui/separator'
 
-function ItemGroup({ className, ...props }: React.ComponentProps<'div'>) {
-  return (
-    <div
-      role="list"
-      data-slot="item-group"
-      className={cn('group/item-group flex w-full flex-col gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2', className)}
-      {...props}
-    />
-  )
+const itemGroupVariants = cva('group/item-group flex w-full flex-col', {
+  variants: {
+    variant: {
+      default: 'gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2',
+      // 分组列表：整组一块圆角底色，行与行之间一条细线，左边与文字对齐留出内边距
+      inset:
+        'overflow-hidden rounded-3xl bg-muted dark:bg-muted/60 *:relative *:rounded-none [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-4 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border',
+    },
+  },
+  defaultVariants: { variant: 'default' },
+})
+
+function ItemGroup({ className, variant, ...props }: React.ComponentProps<'div'> & VariantProps<typeof itemGroupVariants>) {
+  return <div role="list" data-slot="item-group" className={cn(itemGroupVariants({ variant, className }))} {...props} />
 }
 
 function ItemSeparator({ className, ...props }: React.ComponentProps<typeof Separator>) {
@@ -29,6 +34,8 @@ const itemVariants = cva(
         default: 'border-transparent',
         outline: 'border-border',
         muted: 'border-transparent bg-muted/50',
+        // 分组列表里会删除、退出、拉黑的一行
+        destructive: 'border-transparent text-destructive',
         // 回复引用：跟随所在容器的文字颜色，气泡内外都能用。左侧竖条是内缩的圆角胶囊（左内边距见 compoundVariants）。
         // 在气泡里更紧凑，与下面的正文、图片隔开一点
         quote:
@@ -41,6 +48,8 @@ const itemVariants = cva(
         flush: 'gap-0 p-0',
         default: 'gap-3.5 px-4 py-3.5',
         sm: 'gap-3.5 px-3.5 py-3',
+        // 分组列表里的一行：手机上够手指点
+        row: 'min-h-13 flex-nowrap gap-3 px-4 py-2 text-left text-base md:min-h-11 md:text-sm [&:is(button)]:cursor-default [&:is(button)]:hover:bg-foreground/5 [&:is(button)]:focus-visible:ring-inset [&:is(button)]:disabled:opacity-50 **:data-[slot=item-title]:text-base **:data-[slot=item-title]:font-normal md:**:data-[slot=item-title]:text-sm',
         xs: 'gap-2.5 px-3 py-2.5 in-data-[slot=dropdown-menu-content]:p-0',
       },
     },
@@ -84,6 +93,8 @@ const itemMediaVariants = cva(
       variant: {
         default: 'bg-transparent',
         icon: "[&_svg:not([class*='size-'])]:size-4",
+        // 设置里的分组图标：主色的小圆角方块
+        tile: 'size-7 rounded-lg bg-primary text-primary-foreground [&_svg]:size-4',
         image:
           'size-10 overflow-hidden rounded-lg group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 group-data-[size=xs]/item:rounded-md [&_img]:size-full [&_img]:object-cover',
       },

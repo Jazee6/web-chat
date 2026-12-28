@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowLeftIcon, PhoneIcon, PhoneIncomingIcon, PhoneMissedIcon, PhoneOutgoingIcon, UsersIcon } from 'lucide-react'
+import { ChevronLeftIcon, PhoneIcon, PhoneIncomingIcon, PhoneMissedIcon, PhoneOutgoingIcon, UsersIcon } from 'lucide-react'
 import { isGroupChatId, isMissedCall, type CallResult } from 'shared/protocol'
 import { describeCall, formatDuration } from 'shared/text'
 
@@ -14,12 +14,12 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar'
 import { UserAvatar } from '@/components/user-avatar'
 import { useMe } from '@/features/auth/me'
 import { useSidebarPanel } from '@/features/contacts/panel-context'
+import { PhonePanel } from '@/features/dialogs/phone-panel'
 import { useListMotion } from '@/hooks/use-list-motion'
 import { formatDialogDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -45,9 +45,12 @@ type CallRow = {
   title: string | null
 }
 
+const TITLE = 'Recent calls'
+
 /** 侧栏里的最近通话（见 CONTEXT.md「最近通话」）：点一条回拨 */
 export function CallsPanel() {
   const { setPanel } = useSidebarPanel()
+  const { isMobile } = useSidebar()
   const listRef = useListMotion<HTMLUListElement>()
   const calls = useLiveQuery<CallRow>(
     `SELECT c.*, p.name, p.image, p.contact, p.blocked, d.title
@@ -57,46 +60,57 @@ export function CallsPanel() {
     [topics.calls, topics.users, topics.dialogs],
   )
 
+  const list =
+    calls === undefined ? (
+      <MenuListSkeleton rows="call" />
+    ) : calls.length === 0 ? (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <PhoneIcon />
+          </EmptyMedia>
+          <EmptyTitle role="heading" aria-level={2}>
+            No calls yet
+          </EmptyTitle>
+          <EmptyDescription>Calls you make and receive will show up here.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    ) : (
+      <SidebarGroup>
+        <SidebarGroupContent>
+          <SidebarMenu ref={listRef} className="relative">
+            {calls.map((call) =>
+              isGroupChatId(call.chat_id) ? <GroupCallItem key={call.call_id} call={call} /> : <CallItem key={call.call_id} call={call} />,
+            )}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      </SidebarGroup>
+    )
+
+  if (isMobile) {
+    return (
+      <PhonePanel
+        title={TITLE}
+        back={
+          <Button variant="glass" size="icon-lg" aria-label="Back to chats" onClick={() => setPanel('chats')}>
+            <ChevronLeftIcon className="size-5" />
+          </Button>
+        }
+      >
+        {list}
+      </PhonePanel>
+    )
+  }
+
   return (
     <>
       <SidebarHeader variant="toolbar">
-        <SidebarTrigger className="hidden in-data-[mobile=true]:inline-flex" />
         <Button variant="ghost" size="icon" aria-label="Back to chats" onClick={() => setPanel('chats')}>
-          <ArrowLeftIcon />
+          <ChevronLeftIcon />
         </Button>
-        <h2 className="flex-1 truncate text-sm font-medium">Recent calls</h2>
+        <h2 className="flex-1 truncate text-sm font-medium">{TITLE}</h2>
       </SidebarHeader>
-      <SidebarContent>
-        {calls === undefined ? (
-          <MenuListSkeleton rows="call" />
-        ) : calls.length === 0 ? (
-          <Empty>
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <PhoneIcon />
-              </EmptyMedia>
-              <EmptyTitle role="heading" aria-level={2}>
-                No calls yet
-              </EmptyTitle>
-              <EmptyDescription>Calls you make and receive will show up here.</EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        ) : (
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu ref={listRef} className="relative">
-                {calls.map((call) =>
-                  isGroupChatId(call.chat_id) ? (
-                    <GroupCallItem key={call.call_id} call={call} />
-                  ) : (
-                    <CallItem key={call.call_id} call={call} />
-                  ),
-                )}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-      </SidebarContent>
+      <SidebarContent>{list}</SidebarContent>
     </>
   )
 }
@@ -117,10 +131,10 @@ function CallItem({ call }: { call: CallRow }) {
         disabled={!online || busy || call.blocked === 1}
         onClick={() => void startCall(call.chat_id, call.peer_id, call.contact !== 1)}
       >
-        <UserAvatar name={call.name} image={call.image} />
+        <UserAvatar name={call.name} image={call.image} size="lg" />
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className={cn('truncate font-medium', missed && 'text-destructive')}>{call.name ?? ' '}</span>
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground md:text-xs">
             <Icon className="size-3 shrink-0" />
             <span className="truncate">{describeCall(call.result, outgoing, call.duration)}</span>
             <span className="ml-auto shrink-0">{formatDialogDate(call.date)}</span>
@@ -146,10 +160,10 @@ function GroupCallItem({ call }: { call: CallRow }) {
           void navigate({ to: '/c/$chatId', params: { chatId: call.chat_id }, search: { m: call.seq } })
         }}
       >
-        <UserAvatar name={call.title} image={null} />
+        <UserAvatar name={call.title} image={null} size="lg" />
         <div className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate font-medium">{call.title ?? ' '}</span>
-          <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground md:text-xs">
             <UsersIcon className="size-3 shrink-0" />
             <span className="truncate">Group call ({formatDuration(call.duration)})</span>
             <span className="ml-auto shrink-0">{formatDialogDate(call.date)}</span>

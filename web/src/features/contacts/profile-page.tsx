@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { Link, useCanGoBack, useRouter } from '@tanstack/react-router'
-import { ArrowLeftIcon, BanIcon, MessageCircleIcon, PencilIcon, UserMinusIcon, UserPlusIcon, UserXIcon } from 'lucide-react'
+import { BanIcon, ChevronLeftIcon, MessageCircleIcon, PencilIcon, PhoneIcon, UserMinusIcon, UserPlusIcon, UserXIcon } from 'lucide-react'
 import { MAX_ALIAS_LENGTH, privateChatId } from 'shared/protocol'
 import * as v from 'valibot'
 
+import { InfoAction, InfoActions, InfoHero, InfoRow } from '@/components/info-list'
+import { InfoPage } from '@/components/info-page'
 import { ResponsiveDialog, type DialogFooterComponent } from '@/components/responsive-dialog'
 import { SkeletonText } from '@/components/skeleton-text'
 import {
@@ -23,22 +25,21 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
+import { ItemGroup } from '@/components/ui/item'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
-import { UserAvatar } from '@/components/user-avatar'
 import { useMe } from '@/features/auth/me'
+import { useCallAction } from '@/features/calls/use-call-actions'
 import { useViewChat } from '@/features/chat/hooks'
+import { MuteAction } from '@/features/dialogs/mute-action'
 import { opErrorMessage } from '@/features/groups/errors'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { formatPresence } from '@/lib/format'
 import { call } from '@/sync/client'
 import { usePresence } from '@/sync/transient'
 import { usePerson, useUserLookup, type Person } from './queries'
-import { StartSecretChatButton } from '@/features/secret/start-secret-chat'
-import { PlayerSlot } from '@/features/voice/player-bar'
+import { SecretChatAction } from '@/features/secret/start-secret-chat'
 
 /** 资料页：另一个用户的名字、备注名与在线状态，以及对他的操作 */
 export function ProfilePage({ userId }: { userId: string }) {
@@ -47,75 +48,43 @@ export function ProfilePage({ userId }: { userId: string }) {
   const chatId = privateChatId(me.id, userId)
   // 像打开私聊一样登记查看：据此拉取他的资料并观察在线状态
   useViewChat(chatId, valid)
-  const { isMobile } = useSidebar()
   const person = usePerson(userId)
   const lookup = useUserLookup(userId, valid && person !== undefined && person.name === null)
   useDocumentTitle(valid ? person?.name : null)
 
   return (
-    <div className="flex h-svh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 px-3">
-        {/* 手机上只留返回：左栏在这里只是个抽屉，和返回并排容易混淆 */}
-        {!isMobile && <SidebarTrigger />}
-        <BackButton chatId={chatId} />
-        <h1 className="truncate font-medium">Profile</h1>
-        <PlayerSlot />
-      </header>
+    <InfoPage title="Profile" back={<BackButton chatId={chatId} />}>
       {!valid ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <UserXIcon />
-            </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={2}>
-              That’s you
-            </EmptyTitle>
-            <EmptyDescription>Your own profile comes from your sign-in provider.</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button variant="outline" nativeButton={false} render={<Link to="/" />}>
-              Back to chats
-            </Button>
-          </EmptyContent>
-        </Empty>
+        <ProfileEmpty title="That’s you" description="Your own profile comes from your sign-in provider." />
+      ) : person !== undefined && person.name !== null ? (
+        <Profile userId={userId} chatId={chatId} person={person} />
+      ) : lookup === 'missing' ? (
+        <ProfileEmpty title="User not found" description="This account doesn’t exist or was deleted." />
+      ) : lookup === 'failed' ? (
+        <ProfileEmpty title="Couldn’t load this profile" description="Try again in a moment." />
       ) : (
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="mx-auto flex w-full max-w-2xl flex-col gap-8 p-4">
-            {person !== undefined && person.name !== null ? (
-              <Profile userId={userId} chatId={chatId} person={person} />
-            ) : lookup === 'missing' ? (
-              <ProfileEmpty title="User not found" description="This account doesn’t exist or was deleted." />
-            ) : lookup === 'failed' ? (
-              <ProfileEmpty title="Couldn’t load this profile" description="Try again in a moment." />
-            ) : (
-              <ProfileSkeleton />
-            )}
-          </div>
-        </ScrollArea>
+        <ProfileSkeleton />
       )}
-    </div>
+    </InfoPage>
   )
 }
 
-/** 与 Profile 的布局一致：头像与两行文字，下面两组按钮。本地还没有这个人时才显示，所以按非联系人的按钮（加为联系人、拉黑） */
+/** 与 Profile 的布局一致。本地还没有这个人时才显示，所以按非联系人的操作（加为联系人、拉黑） */
 function ProfileSkeleton() {
   return (
     <>
-      <div className="flex items-center gap-3">
-        <Skeleton variant="avatar" className="size-10 shrink-0" />
-        <div className="grid min-w-0 flex-1">
-          <SkeletonText className="w-40 text-lg" />
+      <div className="flex flex-col items-center gap-3">
+        <Skeleton variant="avatar" className="size-24" />
+        <div className="flex w-full flex-col items-center gap-0.5">
+          <SkeletonText className="w-40 text-2xl" />
           <SkeletonText className="w-28 text-sm" />
         </div>
       </div>
-      <div className="flex flex-col gap-4">
-        <div className="grid gap-2 sm:flex sm:flex-wrap">
-          <Skeleton variant="control" className="h-9 sm:w-36" />
-        </div>
-        <div className="grid gap-2 sm:flex sm:flex-wrap">
-          <Skeleton variant="control" className="h-9 sm:w-20" />
-        </div>
+      <div className="flex flex-col items-center gap-1.5">
+        <Skeleton variant="avatar" className="size-12" />
+        <SkeletonText className="w-14 text-xs" />
       </div>
+      <Skeleton className="h-13 rounded-3xl md:h-11" />
     </>
   )
 }
@@ -147,63 +116,75 @@ function BackButton({ chatId }: { chatId: string }) {
   const canGoBack = useCanGoBack()
   if (canGoBack) {
     return (
-      <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={() => router.history.back()}>
-        <ArrowLeftIcon />
+      <Button variant="glass" size="icon-lg" aria-label="Back" onClick={() => router.history.back()}>
+        <ChevronLeftIcon className="size-5" />
       </Button>
     )
   }
   return (
     <Button
-      variant="ghost"
-      size="icon-sm"
+      variant="glass"
+      size="icon-lg"
       aria-label="Back to chat"
       nativeButton={false}
       render={<Link to="/c/$chatId" params={{ chatId }} />}
     >
-      <ArrowLeftIcon />
+      <ChevronLeftIcon className="size-5" />
     </Button>
   )
 }
 
 function Profile({ userId, chatId, person }: { userId: string; chatId: string; person: Person }) {
   const presence = usePresence(userId)
+  const callAction = useCallAction(chatId, userId, person)
   const [editing, setEditing] = useState(false)
   const aliased = person.alias !== null && person.alias !== person.own_name
+  const name = person.name ?? ''
 
   return (
     <>
-      <div className="flex items-center gap-3">
-        <UserAvatar name={person.name} image={person.image} size="lg" online={presence?.status === 'online'} />
-        <div className="grid min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-lg font-semibold">{person.name}</h2>
-            {person.blocked && <Badge variant="secondary">Blocked</Badge>}
-          </span>
-          {aliased && <span className="truncate text-sm text-muted-foreground">{person.own_name}</span>}
-          {presence && <span className="truncate text-sm text-muted-foreground">{formatPresence(presence)}</span>}
-        </div>
-      </div>
+      <InfoHero
+        name={person.name}
+        image={person.image}
+        online={presence?.status === 'online'}
+        badge={person.blocked && <Badge variant="secondary">Blocked</Badge>}
+      >
+        {aliased && <span>{person.own_name}</span>}
+        {presence && <span>{formatPresence(presence)}</span>}
+      </InfoHero>
 
-      {/* 常用操作与删除、拉黑分成两组；窄屏上每个按钮占满一行，不按宽度参差换行 */}
-      <div className="flex flex-col gap-4">
-        <div className="grid gap-2 sm:flex sm:flex-wrap">
-          {person.contact && (
-            <Button nativeButton={false} render={<Link to="/c/$chatId" params={{ chatId }} />}>
-              <MessageCircleIcon data-icon="inline-start" />
-              Send message
-            </Button>
-          )}
-          {person.contact && !person.blocked && <StartSecretChatButton userId={userId} />}
-          <Button variant="outline" onClick={() => setEditing(true)}>
-            {person.contact ? <PencilIcon data-icon="inline-start" /> : <UserPlusIcon data-icon="inline-start" />}
-            {person.contact ? 'Edit name' : 'Add to contacts'}
-          </Button>
-        </div>
-        <div className="grid gap-2 sm:flex sm:flex-wrap">
-          {person.contact && <RemoveContactButton userId={userId} name={person.name ?? ''} />}
-          <BlockButton userId={userId} name={person.name ?? ''} blocked={person.blocked} />
-        </div>
-      </div>
+      <InfoActions>
+        {person.contact ? (
+          <>
+            <InfoAction label="Message" nativeButton={false} render={<Link to="/c/$chatId" params={{ chatId }} />}>
+              <MessageCircleIcon />
+            </InfoAction>
+            {!person.blocked && (
+              <InfoAction label="Call" {...callAction}>
+                <PhoneIcon />
+              </InfoAction>
+            )}
+            <MuteAction chatId={chatId} />
+            {!person.blocked && <SecretChatAction userId={userId} />}
+          </>
+        ) : (
+          <InfoAction label="Add contact" onClick={() => setEditing(true)}>
+            <UserPlusIcon />
+          </InfoAction>
+        )}
+      </InfoActions>
+
+      {person.contact && (
+        <ItemGroup variant="inset">
+          <InfoRow icon={<PencilIcon />} onClick={() => setEditing(true)}>
+            Edit name
+          </InfoRow>
+        </ItemGroup>
+      )}
+      <ItemGroup variant="inset">
+        {person.contact && <RemoveContactRow userId={userId} name={name} />}
+        <BlockButton userId={userId} name={name} blocked={person.blocked} row />
+      </ItemGroup>
 
       <ResponsiveDialog
         open={editing}
@@ -300,7 +281,7 @@ function AliasForm({
   )
 }
 
-function RemoveContactButton({ userId, name }: { userId: string; name: string }) {
+function RemoveContactRow({ userId, name }: { userId: string; name: string }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
 
@@ -318,10 +299,7 @@ function RemoveContactButton({ userId, name }: { userId: string; name: string })
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={<Button variant="outline" />}>
-        <UserMinusIcon data-icon="inline-start" />
-        Remove contact
-      </AlertDialogTrigger>
+      <AlertDialogTrigger render={<InfoRow icon={<UserMinusIcon />} destructive />}>Remove contact</AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Remove {name} from contacts?</AlertDialogTitle>
@@ -341,8 +319,8 @@ function RemoveContactButton({ userId, name }: { userId: string; name: string })
   )
 }
 
-/** 拉黑要二次确认；解除拉黑直接生效 */
-export function BlockButton({ userId, name, blocked }: { userId: string; name: string; blocked: boolean }) {
+/** 拉黑要二次确认；解除拉黑直接生效。row：显示成分组列表里的一行 */
+export function BlockButton({ userId, name, blocked, row = false }: { userId: string; name: string; blocked: boolean; row?: boolean }) {
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
 
@@ -362,6 +340,13 @@ export function BlockButton({ userId, name, blocked }: { userId: string; name: s
     }
   }
 
+  if (blocked && row) {
+    return (
+      <InfoRow icon={pending ? <Spinner /> : <BanIcon />} disabled={pending} onClick={() => void run('unblock')}>
+        Unblock
+      </InfoRow>
+    )
+  }
   if (blocked) {
     return (
       <Button variant="outline" disabled={pending} onClick={() => void run('unblock')}>
@@ -373,10 +358,14 @@ export function BlockButton({ userId, name, blocked }: { userId: string; name: s
 
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
-      <AlertDialogTrigger render={<Button variant="destructive" />}>
-        <BanIcon data-icon="inline-start" />
-        Block
-      </AlertDialogTrigger>
+      {row ? (
+        <AlertDialogTrigger render={<InfoRow icon={<BanIcon />} destructive />}>Block</AlertDialogTrigger>
+      ) : (
+        <AlertDialogTrigger render={<Button variant="destructive" />}>
+          <BanIcon data-icon="inline-start" />
+          Block
+        </AlertDialogTrigger>
+      )}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Block {name}?</AlertDialogTitle>

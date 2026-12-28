@@ -73,7 +73,7 @@ export function DevicesSettings({ Footer }: { Footer: DialogFooterComponent }) {
     }
     return (
       <div className="px-4 pb-4 md:p-0">
-        <ItemGroup>
+        <ItemGroup variant="inset">
           <DeviceSkeleton />
           <DeviceSkeleton removable />
         </ItemGroup>
@@ -85,7 +85,7 @@ export function DevicesSettings({ Footer }: { Footer: DialogFooterComponent }) {
   return (
     <>
       <div className="px-4 pb-4 md:p-0">
-        <ItemGroup>
+        <ItemGroup variant="inset">
           {devices.map((device) => (
             <DeviceItem key={device.id} device={device} onRemove={() => setRemoving({ kind: 'one', device })} />
           ))}
@@ -122,7 +122,7 @@ function DevicesEmpty({ icon, title, description, action }: { icon: ReactNode; t
 /** 与 DeviceItem 同样的图标、名字、两行说明；其他设备右边有移除按钮 */
 function DeviceSkeleton({ removable = false }: { removable?: boolean }) {
   return (
-    <Item variant="outline" size="sm">
+    <Item size="sm">
       <ItemMedia variant="icon">
         <Skeleton className="size-4" />
       </ItemMedia>
@@ -147,12 +147,12 @@ function DeviceItem({ device, onRemove }: { device: DeviceInfo; onRemove: () => 
   const activity = device.online ? 'Online' : formatLastActive(device.last_active)
 
   return (
-    <Item variant="outline" size="sm" role="listitem">
+    <Item size="sm" role="listitem">
       <ItemMedia variant="icon">{ua.mobile ? <SmartphoneIcon /> : <MonitorIcon />}</ItemMedia>
       <ItemContent>
         <ItemTitle>
           {deviceName(ua)}
-          {device.current && <Badge variant="secondary">This device</Badge>}
+          {device.current && <Badge variant="outline">This device</Badge>}
         </ItemTitle>
         <ItemDescription>{place ? `${activity} · ${place}` : activity}</ItemDescription>
         <ItemDescription>Signed in {formatDate(device.created_at)}</ItemDescription>

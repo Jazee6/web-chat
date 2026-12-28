@@ -22,8 +22,8 @@ export function MenuListSkeleton({ rows = 'dialog' }: { rows?: 'dialog' | 'call'
         <SidebarMenu>
           {WIDTHS.map(([name, second], i) => (
             <SidebarMenuItem key={i}>
-              <div className={cn('flex items-center px-3', rows === 'dialog' ? 'h-20 gap-3 md:h-17' : 'h-14 gap-2')}>
-                <Skeleton variant="avatar" className={cn('shrink-0', rows === 'dialog' ? 'size-12' : 'size-8')} />
+              <div className={cn('flex items-center px-3', rows === 'dialog' ? 'h-20 gap-3 md:h-17' : 'h-16 gap-3 md:h-14')}>
+                <Skeleton variant="avatar" className={cn('shrink-0', rows === 'dialog' ? 'size-12' : 'size-10')} />
                 {rows === 'dialog' ? (
                   <div className="min-w-0 flex-1">
                     <SkeletonText className={cn('text-base md:text-sm', name)} />
@@ -32,8 +32,8 @@ export function MenuListSkeleton({ rows = 'dialog' }: { rows?: 'dialog' | 'call'
                   </div>
                 ) : (
                   <div className="grid min-w-0 flex-1 gap-0.5">
-                    <SkeletonText className={cn('text-sm', name)} />
-                    {rows === 'call' && <SkeletonText className={cn('text-xs', second)} />}
+                    <SkeletonText className={cn('text-base md:text-sm', name)} />
+                    {rows === 'call' && <SkeletonText className={cn('text-sm md:text-xs', second)} />}
                   </div>
                 )}
               </div>

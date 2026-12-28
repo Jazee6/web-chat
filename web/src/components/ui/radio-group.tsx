@@ -2,8 +2,21 @@ import { Radio as RadioPrimitive } from '@base-ui/react/radio'
 import { RadioGroup as RadioGroupPrimitive } from '@base-ui/react/radio-group'
 import { cn } from 'cn'
 
-function RadioGroup({ className, ...props }: RadioGroupPrimitive.Props) {
-  return <RadioGroupPrimitive data-slot="radio-group" className={cn('grid w-full gap-3', className)} {...props} />
+/** inset：与 ItemGroup 的 inset 一样，整组一块圆角底色；里面的选项卡片去掉各自的边框与底色 */
+function RadioGroup({ className, variant = 'default', ...props }: RadioGroupPrimitive.Props & { variant?: 'default' | 'inset' }) {
+  return (
+    <RadioGroupPrimitive
+      data-slot="radio-group"
+      data-variant={variant}
+      className={cn(
+        'grid w-full gap-3',
+        variant === 'inset' &&
+          'gap-0 overflow-hidden rounded-3xl bg-muted dark:bg-muted/60 *:relative *:data-[slot=field-label]:rounded-none! *:data-[slot=field-label]:border-0! *:data-[slot=field-label]:bg-transparent! *:data-[slot=field-label]:ring-inset *:data-[slot=field-label]:*:data-[slot=field]:px-4 *:data-[slot=field-label]:*:data-[slot=field]:py-3 *:data-[slot=field-label]:hover:bg-foreground/5! **:data-[slot=radio-group-item]:not-data-checked:border-foreground/25 [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-4 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border',
+        className,
+      )}
+      {...props}
+    />
+  )
 }
 
 function RadioGroupItem({ className, ...props }: RadioPrimitive.Root.Props) {

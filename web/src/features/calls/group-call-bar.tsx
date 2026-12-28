@@ -7,12 +7,11 @@ import { UserAvatar } from '@/components/user-avatar'
 import { useGroupDialog } from '@/features/chat/hooks'
 import { useUsers } from '@/hooks/use-users'
 import { revealMotion } from '@/lib/presence'
-import { useConnectionStatus } from '@/sync/client'
 import { useGroupCallOf } from './group-known'
 import { inGroupCall, joinGroupCall, setGroupMinimized, useGroupCall, type GroupView } from './group-session'
 import { groupCallDuration, useNow } from './hooks'
 import { barMotion, morphCall } from './morph'
-import { useCall } from './session'
+import { useCanCall, useGroupCallAction } from './use-call-actions'
 
 /** 群组通话收起后的通话条：群名与时长，点击回到通话界面。compact：只留图标与时长（窄屏） */
 export function GroupCallSlot({ view, compact }: { view: GroupView; compact: boolean }) {
@@ -35,33 +34,12 @@ export function GroupCallSlot({ view, compact }: { view: GroupView; compact: boo
   )
 }
 
-/** 能不能发起或加入：在线，并且本标签页不在别的通话里 */
-function useCanJoin() {
-  const online = useConnectionStatus() === 'online'
-  const call = useCall()
-  const group = useGroupCall()
-  return online && (call.phase === 'idle' || call.phase === 'ended') && group.phase === 'idle'
-}
-
-/** 群组标题栏的通话按钮：没有通话时发起（开着麦克风），有时加入（静音），自己已在里面时与横条一样回到通话界面 */
+/** 群组标题栏的通话按钮 */
 export function GroupCallButton({ chatId }: { chatId: string }) {
-  const call = useGroupCallOf(chatId)
-  const canJoin = useCanJoin()
-  const group = useGroupCall()
-  const here = inGroupCall(chatId) && group.phase === 'active'
-  const label = here ? 'Open call' : call ? 'Join call' : 'Start call'
+  const { label, ...action } = useGroupCallAction(chatId)
   return (
     <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="glass"
-            size="icon-lg"
-            disabled={!here && !canJoin}
-            onClick={() => (here ? morphCall(() => setGroupMinimized(false)) : void joinGroupCall(chatId))}
-          />
-        }
-      >
+      <TooltipTrigger render={<Button variant="glass" size="icon-lg" {...action} />}>
         <PhoneIcon />
         <span className="sr-only">{label}</span>
       </TooltipTrigger>
@@ -74,7 +52,7 @@ export function GroupCallButton({ chatId }: { chatId: string }) {
 export function GroupCallBanner({ chatId }: { chatId: string }) {
   const call = useGroupCallOf(chatId)
   const users = useUsers()
-  const canJoin = useCanJoin()
+  const canJoin = useCanCall()
   const group = useGroupCall()
   if (!call) return null
   const here = inGroupCall(chatId) && group.phase === 'active'

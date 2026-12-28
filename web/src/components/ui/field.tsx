@@ -11,29 +11,44 @@ function FieldSet({ className, ...props }: React.ComponentProps<'fieldset'>) {
   return (
     <fieldset
       data-slot="field-set"
-      className={cn('flex flex-col gap-6 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3', className)}
+      className={cn(
+        'flex flex-col gap-6 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=item-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3',
+        className,
+      )}
       {...props}
     />
   )
 }
 
-function FieldLegend({ className, variant = 'legend', ...props }: React.ComponentProps<'legend'> & { variant?: 'legend' | 'label' }) {
+/** inset：分组列表上方的小标题，灰色，与行里的文字左对齐 */
+function FieldLegend({
+  className,
+  variant = 'legend',
+  ...props
+}: React.ComponentProps<'legend'> & { variant?: 'legend' | 'label' | 'inset' }) {
   return (
     <legend
       data-slot="field-legend"
       data-variant={variant}
-      className={cn('mb-3 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base', className)}
+      className={cn(
+        'mb-3 font-medium data-[variant=inset]:mb-2 data-[variant=inset]:px-4 data-[variant=inset]:text-sm data-[variant=inset]:font-normal data-[variant=inset]:text-muted-foreground data-[variant=label]:text-sm data-[variant=legend]:text-base',
+        className,
+      )}
       {...props}
     />
   )
 }
 
-function FieldGroup({ className, ...props }: React.ComponentProps<'div'>) {
+/** inset：与 ItemGroup 的 inset 一样，整组一块圆角底色，每个 Field 一行 */
+function FieldGroup({ className, variant = 'default', ...props }: React.ComponentProps<'div'> & { variant?: 'default' | 'inset' }) {
   return (
     <div
       data-slot="field-group"
+      data-variant={variant}
       className={cn(
         'group/field-group @container/field-group flex w-full flex-col gap-7 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4',
+        variant === 'inset' &&
+          'gap-0 overflow-hidden rounded-3xl bg-muted dark:bg-muted/60 *:relative *:px-4 *:py-3 [&>*+*]:before:pointer-events-none [&>*+*]:before:absolute [&>*+*]:before:inset-x-4 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border',
         className,
       )}
       {...props}

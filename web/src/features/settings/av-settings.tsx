@@ -74,7 +74,7 @@ export function AvSettings() {
   if (!list.loaded) {
     return (
       <div className="px-4 pb-4 md:p-0">
-        <FieldGroup>
+        <FieldGroup variant="inset">
           <FieldSkeleton lines={1}>
             <Skeleton variant="control" className="h-9 w-28" />
           </FieldSkeleton>
@@ -92,7 +92,7 @@ export function AvSettings() {
   }
   return (
     <div className="px-4 pb-4 md:p-0">
-      <FieldGroup>
+      <FieldGroup variant="inset">
         <DeviceField kind="mic" access="mic" title="Microphone" list={list}>
           {!inCall && <MicLevel />}
         </DeviceField>

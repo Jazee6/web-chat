@@ -14,9 +14,8 @@ export function AppearanceSettings() {
   return (
     <div className="px-4 pb-4 md:p-0">
       <FieldSet>
-        <FieldLegend>Theme</FieldLegend>
-        <FieldDescription>Applies to this device only.</FieldDescription>
-        <RadioGroup name="theme" value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+        <FieldLegend variant="inset">Theme</FieldLegend>
+        <RadioGroup variant="inset" name="theme" value={theme} onValueChange={(value) => setTheme(value as Theme)}>
           {OPTIONS.map((option) => (
             <FieldLabel key={option.value} htmlFor={`theme-${option.value}`}>
               <Field orientation="horizontal">
@@ -28,6 +27,7 @@ export function AppearanceSettings() {
             </FieldLabel>
           ))}
         </RadioGroup>
+        <FieldDescription className="px-4 text-xs">Applies to this device only.</FieldDescription>
       </FieldSet>
     </div>
   )
