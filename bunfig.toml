@@ -1,0 +1,6 @@
+[fmt]
+printWidth = 140
+semi = false
+singleQuote = true
+# wrangler types 生成
+ignorePatterns = ["server/worker-configuration.d.ts"]

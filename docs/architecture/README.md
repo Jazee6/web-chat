@@ -92,8 +92,8 @@ flowchart LR
 
 | 位置 | 已安装 |
 | --- | --- |
-| 根目录 | Bun、TypeScript |
-| `server/` | Hono 4、Wrangler 4（`compatibility_date: 2026-09-28`） |
-| `web/` | Vite 8、React 19 + React Compiler、Tailwind 4、shadcn（`base-maia`，基于 Base UI）、lucide、oxlint |
+| 根目录 | Bun（≥ 1.5，类型检查、lint、格式化与 web 的单测都用它自带的） |
+| `server/` | Hono 5、Wrangler 4（`compatibility_date: 2026-09-28`） |
+| `web/` | Vite 8、React 19 + React Compiler、Tailwind 4、shadcn（`base-maia`，基于 Base UI）、lucide |
 
 新依赖清单见 [09-roadmap.md § 新依赖](./09-roadmap.md#新依赖)（已确认；`sonner` 不安装）。清单之外的新依赖仍需先确认。

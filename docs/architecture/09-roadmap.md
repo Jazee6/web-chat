@@ -96,7 +96,7 @@
 | `mediabunny` | WebCodecs 视频转码 / 封装 MP4 | web | **已引入**（2026-10-08）。封装 MP4 容器的工作量大 |
 | `@mediabunny/aac-encoder` | 没有原生 AAC 编码器的浏览器（例如 Firefox）转码视频的音轨，WASM，用到时才加载 | web | **已确认**（2026-10-08）。不引入的话这些浏览器只能把视频按文件发送 |
 | `@cloudflare/vite-plugin` | Vite 开发时在 workerd 里运行 Worker，实现前后端一体开发 | web | 替代方案是分别运行 `vite` 与 `wrangler dev` 并配置代理 |
-| `@cloudflare/vitest-pool-workers` + `vitest` | 在真实 workerd 环境中测试 DO | server | 无法替代 |
+| `@cloudflare/vitest-plugin` + `vitest` | 在真实 workerd 环境中测试 DO | server | 无法替代：`bun test` 不能在 workerd 里运行测试，`@cloudflare/test-server` 进不到 DO 实例里 |
 | `ts-mls` | MLS 端到端加密（秘密聊天，套件 1，只依赖 `@hpke/core`；未经正式审计） | web | **已确认**（2026-10-09）。自实现 X3DH + Double Ratchet 只能一对一，且是几千行安全敏感代码，见 [ADR-0010](../adr/0010-secret-chats-multi-device-mls.md) |
 | `cmdk` | shadcn Command 的底层（会话内搜索）；连带引入它依赖的若干 `@radix-ui/*` | web | **已确认**（2026-09-30）。可以用 InputGroup + Item 自己拼键盘选择，但 UI 规则要求组合 shadcn 组件 |
 

@@ -36,7 +36,7 @@ Example: https://chat.vuiki.com
 - A Cloudflare account
 - An OpenID Connect provider that you can register a client with
 - A domain on Cloudflare (a zone) for the media bucket's custom domain
-- [Bun](https://bun.sh)
+- [Bun](https://bun.sh) 1.5 or later
 
 The top level of `wrangler.jsonc` is a template for your own deployment: the Worker `web-chat-app` on `workers.dev`, with empty vars that you fill in after deploying. `env.production` holds the configuration of the example instance; `bun run deploy` and the button never use it.
 
@@ -156,7 +156,8 @@ bun install
 cp .dev.vars.example .dev.vars                  # fill in the secrets and uncomment the development lines
 bun run --cwd web db:migrate
 bun run dev                                     # http://localhost:5173
-bun run test
+bun run check                                   # format check, type check, lint and tests
+bun run fmt                                     # format all files
 ```
 
 Development uses the top-level `vars` of `wrangler.jsonc`, overridden by `.dev.vars`, and the real R2 bucket under the `dev/` prefix. With another environment, prefix the commands with `CLOUDFLARE_ENV=<name>`; `bun run dev:production` and `bun run deploy:production` do that for the example instance.

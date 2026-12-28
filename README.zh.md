@@ -36,7 +36,7 @@
 - 一个 Cloudflare 账号
 - 一个可以登记客户端的 OpenID Connect 身份提供方
 - 一个接入 Cloudflare 的域名（zone），用作媒体桶的自定义域名
-- [Bun](https://bun.sh)
+- [Bun](https://bun.sh) 1.5 或更高版本
 
 `wrangler.jsonc` 的顶层是给你部署用的模板：Worker `web-chat-app`，跑在 `workers.dev` 上，vars 留空，部署后再填。`env.production` 是示例实例的配置，`bun run deploy` 与部署按钮都不会用到它。
 
@@ -156,7 +156,8 @@ bun install
 cp .dev.vars.example .dev.vars                  # 填入机密，并取消开发用那几行的注释
 bun run --cwd web db:migrate
 bun run dev                                     # http://localhost:5173
-bun run test
+bun run check                                   # 检查格式、类型、lint 并运行测试
+bun run fmt                                     # 格式化全部文件
 ```
 
 开发环境使用 `wrangler.jsonc` 顶层的 `vars`，由 `.dev.vars` 覆盖；使用真实的 R2 桶，对象放在 `dev/` 前缀下。用其他环境时在命令前加 `CLOUDFLARE_ENV=<名字>`，示例实例的 `bun run dev:production` 与 `bun run deploy:production` 就是这样做的。

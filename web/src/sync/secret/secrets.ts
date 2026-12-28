@@ -276,7 +276,7 @@ export class Secrets {
   private async loadState(chatId: string): Promise<ClientState | null> {
     const group = this.store.secretGroup(chatId)
     if (!group) return null
-    return (await mls()).decodeState(await unwrap(group.state), this.pairOf(chatId))
+    return (await mls()).decodeState(await unwrap(group.state))
   }
 
   /** 按纪元处理之后的提交；本设备被移出时忘掉组并返回 false */
@@ -292,7 +292,7 @@ export class Secrets {
           return false
         }
         try {
-          state = await m.apply(state, c.commit!)
+          state = await m.apply(state, this.pairOf(chatId), c.commit!)
         } catch (e) {
           // 处理不了（例如本设备自己的提交成功了、确认却丢了，新状态没存下）：只能请成员把本设备重新加入
           console.error('secret commit failed', chatId, c.epoch, e)
@@ -338,6 +338,7 @@ export class Secrets {
       const removes = gone.flatMap((g) => leaves.filter((l) => l.device_id === g.device_id && l.user_id === g.user_id).map((l) => l.index))
       const next = await m.commit(
         state,
+        this.pairOf(chatId),
         claimed.map((k) => k.key_package),
         removes,
       )

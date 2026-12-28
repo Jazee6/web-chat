@@ -149,7 +149,7 @@ describe('评审修复', () => {
         Promise.resolve(
           method === 'sync.chat'
             ? { ok: true, r: { too_long: true, pts: 100, pinned: [], messages: [] } }
-            : { ok: true, r: { messages: [msg(50, 102)] } },
+            : { ok: true, r: { messages: [msg(50, 102)], users: [] } },
         ),
     } as unknown as Connection
     const engine = new Engine(store, conn, 'me', () => {})

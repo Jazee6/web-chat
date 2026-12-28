@@ -10,7 +10,7 @@ import { header, type SecretPayload } from './format'
 import { Secrets } from './secrets'
 
 // 不可导出的包装密钥在 IndexedDB 里，测试环境没有：前面加一个字节表示用的是哪把，换了的与真实的 AES-GCM 一样抛 OperationError
-vi.mock('./wrap', () => ({
+void vi.mock('./wrap', () => ({
   wrap: async (b: Uint8Array) => Uint8Array.of(1, ...b),
   unwrap: async (b: Uint8Array) => {
     if (b[0] !== 1) throw new DOMException('wrong key', 'OperationError')

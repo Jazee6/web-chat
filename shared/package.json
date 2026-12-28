@@ -7,9 +7,9 @@
     "./text": "./src/text/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "dependencies": {
-    "valibot": "^1.5.0"
+    "valibot": "^1.6.0"
   }
 }

@@ -180,7 +180,7 @@ flowchart TB
 - 前端也要用的部署配置（`MEDIA_ORIGIN`、`VAPID_PUBLIC_KEY`）由 vite.config.ts 从选中环境的 vars 读出，以虚拟模块 `virtual:deploy` 提供给页面、Web Worker 与 Service Worker，经 `@/lib/deploy` 引用。改了要重新构建。
 - 本地 D1 状态在 `web/.wrangler/state`，首次运行前执行 `bun run --cwd web db:migrate`（用 `env.production` 时前面加 `CLOUDFLARE_ENV=production`）。
 - 部署：先执行 D1 迁移，再构建（产物包含静态资源与 Worker，在 `web/dist`），最后由 `wrangler deploy -c dist/server/wrangler.json` 发布。chat.vuiki.com 用 `bun run deploy:production`，`bun run deploy` 发布的是顶层模板。首次部署与之后的发布步骤见 [README](../../README.zh.md#部署)。
-- 测试：同步状态机中与 I/O 无关的判定（缺口检测、发件箱重发计划、重连退避）是纯函数，用 vitest 单测；其余靠浏览器冒烟。
+- 测试：同步状态机中与 I/O 无关的判定（缺口检测、发件箱重发计划、重连退避）是纯函数，用 `bun test` 单测；其余靠浏览器冒烟。
 
 ## 代码组织
 

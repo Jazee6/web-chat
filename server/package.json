@@ -4,20 +4,19 @@
   "scripts": {
     "cf-typegen": "cd .. && wrangler types --env-file .dev.vars.example --strict-vars=false server/worker-configuration.d.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun check",
     "gen-auth-schema": "bun scripts/gen-auth-schema.ts"
   },
   "dependencies": {
     "aws4fetch": "^1.0.20",
-    "better-auth": "~1.7.6",
-    "hono": "^4.13.9",
+    "better-auth": "~1.7.32",
+    "hono": "^5.0.6",
     "shared": "workspace:*",
-    "valibot": "^1.5.0"
+    "valibot": "^1.6.0"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.22.0",
-    "typescript": "~6.0.2",
-    "vitest": "^4.1.0",
-    "wrangler": "^4.142.0"
+    "@cloudflare/vitest-plugin": "^1.13.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.177.0"
   }
 }

@@ -3,7 +3,9 @@ import { newSecretChatId, parseSecretChatId } from 'shared/protocol'
 
 import { SEALED_MEDIA_OVERHEAD } from 'shared/protocol'
 import { header, newMediaSecret, open, openMedia, safetyCode, seal, sealMedia, type Binding, type SecretPayload } from './format'
+import { fromBase64, toBase64 } from '../../lib/base64'
 import * as mls from './mls'
+import v1 from './mls-v1.fixture.json'
 
 const CHAT = newSecretChatId('alice', 'bob')
 const PAIR = parseSecretChatId(CHAT)!
@@ -72,8 +74,8 @@ describe('secret chats', () => {
 
     // bob 的第二台设备：由 bob 的第一台提交加入
     const bob2 = await device('bob', 'b2')
-    const next = await mls.commit(b, [bob2.data], [])
-    const a = await mls.apply(created.state, next.commit)
+    const next = await mls.commit(b, PAIR, [bob2.data], [])
+    const a = await mls.apply(created.state, PAIR, next.commit)
     const b2 = (await mls.join(next.welcome!, [bob2.secret], PAIR))!.state
     expect([mls.epochOf(a), mls.epochOf(next.state), mls.epochOf(b2)]).toEqual([2, 2, 2])
     expect(await safetyCode(mls.leavesOf(a))).not.toEqual(before)
@@ -82,13 +84,31 @@ describe('secret chats', () => {
     expect(await openAs(a, cipher, 'bob', { kind: 'react', seq: 3 })).toEqual({ emoji: '👍' })
 
     // 状态存下再读出来照样能用
-    const restored = mls.decodeState(mls.encodeState(a), PAIR)
+    const restored = await mls.decodeState(mls.encodeState(a))
     expect(await openAs(restored, cipher, 'bob', { kind: 'react', seq: 3 })).toEqual({ emoji: '👍' })
 
     // 移除第二台设备后，它的签名不再被接受
-    const removed = await mls.commit(a, [], [mls.ownLeaf(b2)])
+    const removed = await mls.commit(a, PAIR, [], [mls.ownLeaf(b2)])
     const later = await sealAs(b2, 'bob', { t: 'text', text: 'late', random_id: 1 }, { kind: 'message' })
     expect(await openAs(removed.state, later, 'bob', { kind: 'message' })).toBeNull()
+  })
+
+  test('state, commits and key packages from ts-mls 1.x still work', async () => {
+    const { pair, chatId, ...old } = v1
+    const before = await mls.decodeState(fromBase64(old.state))
+    expect(mls.epochOf(before)).toBe(1)
+    const after = await mls.apply(before, pair, old.commit)
+    expect(toBase64(await mls.epochKey(after, chatId))).toBe(old.epochKey)
+
+    // 1.x 的 KeyPackage 私钥与 Welcome
+    const joined = await mls.join(old.welcome, [fromBase64(old.joinSecret)], pair)
+    expect(toBase64(await mls.epochKey(joined!.state, chatId))).toBe(old.epochKey)
+
+    // 1.x 上传的 KeyPackage 照样能加进来，之后按新格式保存
+    const next = await mls.commit(after, pair, [old.keyPackage], [])
+    expect(mls.leavesOf(next.state)).toHaveLength(4)
+    const restored = await mls.decodeState(mls.encodeState(next.state))
+    expect(await mls.epochKey(restored, chatId)).toEqual(await mls.epochKey(next.state, chatId))
   })
 
   test('a welcome only opens with the key package it was made for', async () => {

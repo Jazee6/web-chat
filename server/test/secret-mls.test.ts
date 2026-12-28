@@ -50,7 +50,7 @@ async function catchUp(d: Device, chatId: string) {
       expect(joined).not.toBeNull()
       d.state = joined!.state
     } else {
-      d.state = await mls.apply(d.state, c.commit!)
+      d.state = await mls.apply(d.state, pair, c.commit!)
     }
   }
 }
@@ -140,7 +140,7 @@ describe('secret chats with real MLS', () => {
     const wanted = Object.entries(st2.devices).flatMap(([user_id, ids]) => ids.filter((id) => !inGroup.has(id)).map((device_id) => ({ user_id, device_id })))
     expect(wanted).toEqual([{ user_id: a.id, device_id: a2.c.deviceId }])
     const claimed = genuine((await ok(b1.c.call('secrets.claim', { chat_id: chatId, devices: wanted }))).key_packages)
-    const next = await mls.commit(b1.state!, claimed.map((k) => k.key_package), [])
+    const next = await mls.commit(b1.state!, parseSecretChatId(chatId)!, claimed.map((k) => k.key_package), [])
     await ok(b1.c.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: next.commit, welcome: next.welcome!, adds: wanted, removes: [] }))
     b1.state = next.state
     await catchUp(a1, chatId)

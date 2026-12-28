@@ -1,4 +1,4 @@
-import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-pool-workers'
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin'
 import { defineConfig } from 'vitest/config'
 
 const IDP = 'https://idp.invalid'
@@ -65,8 +65,6 @@ export default defineConfig({
     cloudflareTest(async () => ({
       wrangler: { configPath: '../wrangler.jsonc' },
       miniflare: {
-        // vitest-pool-workers 自带的 workerd 最高只支持到这个日期
-        compatibilityDate: '2026-08-22',
         outboundService: outbound,
         bindings: {
           // 测试里的 Origin 固定为本地开发地址，不随 wrangler.jsonc 的部署配置变化
