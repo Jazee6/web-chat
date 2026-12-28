@@ -18,8 +18,8 @@ export function CallButton({ chatId, peerId, person }: { chatId: string; peerId:
       <TooltipTrigger
         render={
           <Button
-            variant="ghost"
-            size="icon"
+            variant="glass"
+            size="icon-lg"
             disabled={!online || busy || person === undefined}
             onClick={() => void startCall(chatId, peerId, person?.contact !== true)}
           />

@@ -99,6 +99,7 @@ import { useController, useMessageScroller, useMessageScrollerVisibility } from 
 import { groupEdges } from './message-groups'
 import { WINDOW_STEP, latestWindow, reachesLatest, windowAround } from './message-window'
 import { fadeMotion, popMotion } from './item-motion'
+import { HEADER_HEIGHT, PINNED_BAR_HEIGHT } from './layout'
 import { setFollowing, stopFollowing, useFollowingChat } from './following'
 import { MessageText } from './message-text'
 import { PendingLinkCard, SentLinkCard } from '@/features/link/link-card'
@@ -200,10 +201,6 @@ const rowKey = (row: MessageRow) => (row.seq !== null ? `m${row.seq}` : `o${row.
  * 只认自己的：秘密聊天里对方的消息也带着解开的 random_id，可以故意与我的某条相同
  */
 const elementKey = (row: MessageRow, mine: boolean) => (mine && row.random_id !== null ? `r${row.random_id}` : rowKey(row))
-
-/** 标题栏（h-14）与置顶条（h-16）的高度 */
-const HEADER_HEIGHT = 56
-const PINNED_BAR_HEIGHT = 64
 
 export function MessageList({
   chatId,
@@ -530,7 +527,6 @@ export function MessageList({
   return (
     <>
       {/* 锚定窗口不跟随底部：否则滚到窗口底部就会一路向下扩展到最新 */}
-      {/* 有置顶条时顶部多让出它的高度（h-16） */}
       <MessageScroller
         key={epoch}
         follow={!anchored}
@@ -547,10 +543,11 @@ export function MessageList({
         <MessageScrollerViewport
           ref={viewportRef}
           tabIndex={-1}
-          className="scroll-pt-[calc(var(--top)+0.5rem)]"
+          className="scroll-pt-[calc(var(--top)+0.5rem)] scroll-pb-[calc(var(--chat-footer)+0.5rem)] pb-(--chat-footer)"
           style={{ '--top': `${top}px` } as CSSProperties}
         >
-          {/* 子元素只能是消息项：保持视口、判断追加都按子元素算。mt-14 让出浮在上方的标题栏，有置顶条时再让出它 */}
+          {/* 子元素只能是消息项：保持视口、判断追加都按子元素算。mt 让出浮在上方的标题栏与各横条；
+              下方的输入栏由视口的内边距让出，它变高变矮时视口的 ResizeObserver 会收到，贴底时跟着滚 */}
           <MessageScrollerContent
             ref={contentRef}
             className="mx-auto mt-(--top) w-full max-w-3xl"
@@ -1267,7 +1264,7 @@ function isNotice(row: MessageRow) {
 /** 消息的占位：与消息列表同样的间距，气泡与一两行文字的气泡同样大小 */
 function MessagesSkeleton() {
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col justify-end gap-2 p-3">
+    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col justify-end gap-2 px-3 pb-[calc(var(--chat-footer)+0.75rem)]">
       <BubbleSkeleton className="w-1/2" />
       <BubbleSkeleton className="w-2/5 self-end" />
       <BubbleSkeleton lines={2} className="w-3/5" />

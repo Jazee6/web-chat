@@ -14,6 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from '@/components/ui/input-group'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item'
@@ -85,9 +86,9 @@ type DraftRow = {
 /**
  * 输入框：先写发件箱并乐观渲染，由同步 Worker 负责上传、发送与重发。
  * target 为正在回复或编辑的消息；编辑时暂存原来的文字，结束后放回。
- * 附件从回形针菜单（图片 / 文件）、粘贴或拖进页面加入。
+ * 附件从「+」菜单（图片 / 文件）、粘贴或拖进页面加入。
  * 语音消息：输入框为空且没有附件时，发送按钮换成麦克风，点一下开始录，录音条取代输入框；录音时离开会话先确认丢弃。
- * 贴纸：从回形针菜单打开我的贴纸，点一张立即单独发出（带上正在回复的消息），输入框里的文字与附件不动。
+ * 贴纸：从「+」菜单打开我的贴纸，点一张立即单独发出（带上正在回复的消息），输入框里的文字与附件不动。
  * 草稿：打开时恢复一次（之后其他设备同步来的草稿不覆盖输入框），离开会话或页面转入后台时、输入框有改动才保存，
  * 回复目标经 onRestoreReply 交还给会话页
  */
@@ -384,18 +385,11 @@ export function Composer({
     />
   )
   const submit = canRecord ? (
-    <InputGroupButton variant="default" size="icon-sm" className="ml-auto" aria-label="Record voice message" onClick={startRecording}>
+    <InputGroupButton size="icon-sm" aria-label="Record voice message" onClick={startRecording}>
       <MicIcon />
     </InputGroupButton>
   ) : (
-    <InputGroupButton
-      type="submit"
-      variant="default"
-      size="icon-sm"
-      className="ml-auto"
-      disabled={!canSend || saving}
-      aria-label={editing ? 'Save' : 'Send'}
-    >
+    <InputGroupButton type="submit" variant="default" size="icon-sm" disabled={!canSend || saving} aria-label={editing ? 'Save' : 'Send'}>
       {saving ? <Spinner /> : editing ? <CheckIcon /> : <ArrowUpIcon />}
     </InputGroupButton>
   )
@@ -404,7 +398,8 @@ export function Composer({
     <form
       ref={heightRef}
       data-height-locked={heightLocked || undefined}
-      className="mx-auto w-full max-w-3xl p-3 data-height-locked:h-(--height-motion-last)"
+      // 靠下排：高度过渡时输入框不动，横栏从上面展开
+      className="mx-auto flex w-full max-w-3xl flex-col justify-end px-3 pt-2 pb-3 data-height-locked:h-(--height-motion-last)"
       onSubmit={(e) => {
         e.preventDefault()
         send()
@@ -453,95 +448,85 @@ export function Composer({
           onSend={() => void recorder.finish().then(sendVoice)}
         />
       ) : (
-        <InputGroup ref={groupRef}>
-          {block && (
-            <InputGroupAddon align="block-start" className="flex-col items-stretch">
-              {target && <TargetBar target={target} onCancel={onCancel} />}
-              {link.url && <LinkBar url={link.url} resolved={link.resolved} onDismiss={link.dismiss} />}
-              {hasAttachments && <AttachmentTray items={attachments.items} onRemove={attachments.remove} />}
-            </InputGroupAddon>
-          )}
-          <InputGroupTextarea
-            ref={textareaRef}
-            aria-label="Message"
-            placeholder="Message"
-            rows={1}
-            maxLength={MAX_TEXT_LENGTH}
-            // 至少一行高：删光文字时浏览器在显示占位文字之前会按空内容排一次版，输入框塌掉，
-            // 输入框单独成行（有附件、目标条）时消息列表跟着变高，滚动位置被夹住、离开底部
-            className="max-h-40 min-h-[calc(1lh+--spacing(4))]"
-            value={text}
-            aria-controls={candidates.length > 0 ? 'mention-picker' : undefined}
-            aria-activedescendant={candidates.length > 0 ? `mention-${candidates[activeIndex]!.id}` : undefined}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onChange={(e) => {
-              setText(e.target.value)
-              setCaret(e.target.selectionStart)
-              setActive(0)
-              // 输入中：编辑消息不算；同步 Worker 还会再节流一次（多个标签页）
-              const now = Date.now()
-              if (!editing && e.target.value.trim() && now - typedAt.current >= TYPING_THROTTLE_MS) {
-                typedAt.current = now
-                void call('typing', { chatId, action: 'typing' })
-              }
-            }}
-            onPaste={(e) => {
-              if (textOnly || e.clipboardData.files.length === 0) return
-              // 从 Excel、Word 等办公软件复制的内容同时带着文字（含 RTF）与一张渲染好的图片：按文字粘贴。
-              // 只看 text/plain 或 text/html 不行：从访达复制文件、在网页上复制图片时也可能带着它们
-              if (e.clipboardData.types.includes('text/rtf')) return
-              e.preventDefault()
-              attachments.add([...e.clipboardData.files], 'auto')
-            }}
-            onKeyDown={(e) => {
-              // 候选列表打开时：上下键选择，Enter / Tab 选中，Esc 关闭
-              if (candidates.length > 0 && !e.nativeEvent.isComposing) {
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  e.preventDefault()
-                  const step = e.key === 'ArrowDown' ? 1 : -1
-                  setActive((activeIndex + step + candidates.length) % candidates.length)
-                  return
-                }
-                if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
-                  e.preventDefault()
-                  pickMention(candidates[activeIndex]!)
-                  return
-                }
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  setDismissed(query!.start)
-                  return
-                }
-              }
-              // Enter 发送，Shift+Enter 换行；输入法组字时不拦截
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                send()
-              }
-              if (e.key === 'Escape' && target) {
-                e.preventDefault()
-                onCancel()
-              }
-            }}
-          />
-          {/* 有目标条或附件时输入组变为纵向排列，按钮改放到底部一行：附件在左，发送在右；
-              否则按钮在两侧，输入多行时贴底 */}
-          {block ? (
-            <InputGroupAddon align="block-end">
-              {attach}
-              {submit}
-            </InputGroupAddon>
-          ) : (
-            <>
-              <InputGroupAddon align="inline-start" className="self-end">
-                {attach}
+        <div className="flex shrink-0 items-end gap-2">
+          {attach}
+          <InputGroup ref={groupRef} variant="glass" className="flex-1">
+            {block && (
+              <InputGroupAddon align="block-start" className="flex-col items-stretch">
+                {target && <TargetBar target={target} onCancel={onCancel} />}
+                {link.url && <LinkBar url={link.url} resolved={link.resolved} onDismiss={link.dismiss} />}
+                {hasAttachments && <AttachmentTray items={attachments.items} onRemove={attachments.remove} />}
               </InputGroupAddon>
-              <InputGroupAddon align="inline-end" className="self-end">
-                {submit}
-              </InputGroupAddon>
-            </>
-          )}
-        </InputGroup>
+            )}
+            {/* 输入多行时按钮贴底 */}
+            <div className="flex items-end">
+              <InputGroupTextarea
+                ref={textareaRef}
+                aria-label="Message"
+                placeholder="Message"
+                rows={1}
+                maxLength={MAX_TEXT_LENGTH}
+                // 至少一行高：删光文字时浏览器在显示占位文字之前会按空内容排一次版，输入框塌掉，
+                // 消息列表跟着变高，滚动位置被夹住、离开底部
+                className="max-h-40 min-h-10 ps-4 md:py-2.5"
+                value={text}
+                aria-controls={candidates.length > 0 ? 'mention-picker' : undefined}
+                aria-activedescendant={candidates.length > 0 ? `mention-${candidates[activeIndex]!.id}` : undefined}
+                onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+                onChange={(e) => {
+                  setText(e.target.value)
+                  setCaret(e.target.selectionStart)
+                  setActive(0)
+                  // 输入中：编辑消息不算；同步 Worker 还会再节流一次（多个标签页）
+                  const now = Date.now()
+                  if (!editing && e.target.value.trim() && now - typedAt.current >= TYPING_THROTTLE_MS) {
+                    typedAt.current = now
+                    void call('typing', { chatId, action: 'typing' })
+                  }
+                }}
+                onPaste={(e) => {
+                  if (textOnly || e.clipboardData.files.length === 0) return
+                  // 从 Excel、Word 等办公软件复制的内容同时带着文字（含 RTF）与一张渲染好的图片：按文字粘贴。
+                  // 只看 text/plain 或 text/html 不行：从访达复制文件、在网页上复制图片时也可能带着它们
+                  if (e.clipboardData.types.includes('text/rtf')) return
+                  e.preventDefault()
+                  attachments.add([...e.clipboardData.files], 'auto')
+                }}
+                onKeyDown={(e) => {
+                  // 候选列表打开时：上下键选择，Enter / Tab 选中，Esc 关闭
+                  if (candidates.length > 0 && !e.nativeEvent.isComposing) {
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                      e.preventDefault()
+                      const step = e.key === 'ArrowDown' ? 1 : -1
+                      setActive((activeIndex + step + candidates.length) % candidates.length)
+                      return
+                    }
+                    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
+                      e.preventDefault()
+                      pickMention(candidates[activeIndex]!)
+                      return
+                    }
+                    if (e.key === 'Escape') {
+                      e.preventDefault()
+                      setDismissed(query!.start)
+                      return
+                    }
+                  }
+                  // Enter 发送，Shift+Enter 换行；输入法组字时不拦截
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    send()
+                  }
+                  if (e.key === 'Escape' && target) {
+                    e.preventDefault()
+                    onCancel()
+                  }
+                }}
+              />
+              <div className="shrink-0 p-1">{submit}</div>
+            </div>
+          </InputGroup>
+        </div>
       )}
     </form>
   )
@@ -550,19 +535,19 @@ export function Composer({
 function AttachMenu({ onPhoto, onFile, onSticker }: { onPhoto: () => void; onFile: () => void; onSticker: () => void }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<InputGroupButton size="icon-sm" aria-label="Attach" />}>
-        <PlusIcon />
+      <DropdownMenuTrigger render={<Button variant="glass" size="icon-lg" aria-label="Attach" />}>
+        <PlusIcon className="size-5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top">
-        <DropdownMenuItem onClick={onPhoto}>
+        <DropdownMenuItem size="lg" onClick={onPhoto}>
           <ImageIcon />
           Photo or Video
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onFile}>
+        <DropdownMenuItem size="lg" onClick={onFile}>
           <FileIcon />
           File
         </DropdownMenuItem>
-        <DropdownMenuItem onClick={onSticker}>
+        <DropdownMenuItem size="lg" onClick={onSticker}>
           <StickerIcon />
           Sticker
         </DropdownMenuItem>

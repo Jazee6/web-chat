@@ -54,7 +54,7 @@ function Slot({ player, compact }: { player: Playing; compact: boolean }) {
   const popover = (
     <Popover>
       <PopoverTrigger
-        render={<Button variant="ghost" size="icon" className={cn(!compact && '@xs:hidden')} aria-label="Voice message player" />}
+        render={<Button variant="glass" size="icon-lg" className={cn(!compact && '@xs:hidden')} aria-label="Voice message player" />}
       >
         <span className="relative grid size-8 place-items-center">
           <ProgressRing value={player.position / player.track.duration} />
@@ -70,8 +70,8 @@ function Slot({ player, compact }: { player: Playing; compact: boolean }) {
 
   // container 没有自身的宽度，只分到剩余空间：至少留出紧凑按钮的宽度，长标题时由标题让出
   return (
-    <div ref={barMotion} className="@container flex min-w-9 flex-1 justify-center">
-      <div className="hidden w-full max-w-80 @xs:block">
+    <div ref={barMotion} className="@container flex min-w-10 flex-1 justify-center">
+      <div className="hidden w-full max-w-88 rounded-4xl glass px-1.5 @xs:block">
         <PlayerControls player={player} />
       </div>
       {popover}

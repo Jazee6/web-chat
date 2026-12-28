@@ -9,6 +9,8 @@ const SPRING = 18
 const MAX_DT = 1 / 30
 /** 手指离开后这么久（ms）没有滚动事件就算惯性滚动停了 */
 const TOUCH_QUIET = 150
+/** 输入栏的高度停下这么久（ms）后，可见性判定才按新的高度算 */
+const FOOT_QUIET = 250
 /** 补偿写进 scrollTop 后这么久（ms）内被顶回去就重写，见 pin */
 const PIN = 500
 
@@ -43,6 +45,9 @@ export class ScrollController {
   private readonly anchor: string | null
   /** 顶部被浮层遮住的高度，见 PEEK；置顶条或群组通话横条动态出现时同步更新 IntersectionObserver */
   private peek: number
+  /** 底部被输入栏遮住的高度：视口的下内边距。它展开、换行时逐帧变化，停下后才重建 IntersectionObserver */
+  private foot = 0
+  private footTimer = 0
   private viewport: HTMLElement | null = null
   private content: HTMLElement | null = null
   private positioned = false
@@ -122,15 +127,30 @@ export class ScrollController {
     }
     const intersect = new IntersectionObserver((entries) => this.onIntersect(entries), {
       root: this.viewport,
-      rootMargin: `-${this.peek}px 0px 0px 0px`,
+      rootMargin: `-${this.peek}px 0px -${this.foot}px 0px`,
     })
     for (const item of this.content?.children ?? []) intersect.observe(item)
     this.intersect = intersect
   }
 
+  private measureFoot() {
+    return this.viewport ? Math.round(parseFloat(getComputedStyle(this.viewport).paddingBottom)) : 0
+  }
+
+  private onResize() {
+    this.settle()
+    clearTimeout(this.footTimer)
+    if (this.measureFoot() === this.foot) return
+    this.footTimer = window.setTimeout(() => {
+      this.foot = this.measureFoot()
+      this.resetIntersect()
+    }, FOOT_QUIET)
+  }
+
   attachViewport(el: HTMLElement) {
     this.viewport = el
-    const resize = new ResizeObserver(() => this.settle())
+    this.foot = this.measureFoot()
+    const resize = new ResizeObserver(() => this.onResize())
     resize.observe(el)
     if (this.content) resize.observe(this.content)
     this.resize = resize
@@ -140,6 +160,7 @@ export class ScrollController {
       this.intersect?.disconnect()
       this.stopGlide()
       clearTimeout(this.quiet)
+      clearTimeout(this.footTimer)
       this.unpin()
       this.touching = this.touchScroll = false
       this.shift = 0

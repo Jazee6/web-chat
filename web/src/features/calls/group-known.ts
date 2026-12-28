@@ -4,9 +4,6 @@ import type { GroupCall } from 'shared/protocol'
 
 import { call as op } from '@/sync/client'
 
-/** 横条的高度（h-12），会话的消息列表据此让出位置 */
-export const GROUP_CALL_BANNER_HEIGHT = 48
-
 const known = new Map<string, GroupCall | null>()
 const listeners = new Set<() => void>()
 

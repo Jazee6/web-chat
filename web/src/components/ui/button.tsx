@@ -17,6 +17,8 @@ const buttonVariants = cva(
         link: 'text-primary underline-offset-4 hover:underline',
         // 浮在内容上方（如消息区的回到底部）：不透明背景加描边，压在气泡上也看得清
         floating: 'border-border bg-background hover:bg-muted hover:text-foreground',
+        // 浮在内容上方的圆钮与胶囊：标题栏、输入栏两侧。滚动中的内容从下面透过来
+        glass: 'glass active:not-aria-[haspopup]:translate-y-0 hover:text-foreground motion-safe:active:scale-95',
         // 放在主色底上（如自己发的气泡里）：颜色反过来
         inverse: 'bg-primary-foreground text-primary hover:bg-primary-foreground/85',
         // 包着图片（如贴纸面板里的一张）：不加底色，悬停或打开菜单时盖一层蒙层

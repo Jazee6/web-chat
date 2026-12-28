@@ -1,6 +1,6 @@
-import { Suspense, lazy, useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { Link, useCanGoBack, useRouter, type LinkProps } from '@tanstack/react-router'
-import { ArrowLeftIcon, LockIcon, MessageCircleOffIcon, PictureInPicture2Icon } from 'lucide-react'
+import { ChevronLeftIcon, LockIcon, MessageCircleOffIcon } from 'lucide-react'
 import { chatPair, isGroupChatId, parseSecretChatId } from 'shared/protocol'
 
 import { SkeletonText } from '@/components/skeleton-text'
@@ -9,11 +9,10 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { UserAvatar } from '@/components/user-avatar'
 import { CallButton } from '@/features/calls/call-button'
 import { GroupCallBanner, GroupCallButton } from '@/features/calls/group-call-bar'
-import { GROUP_CALL_BANNER_HEIGHT, useGroupCallOf } from '@/features/calls/group-known'
+import { useGroupCallOf } from '@/features/calls/group-known'
 import { Composer } from '@/features/composer/composer'
 import { useMe } from '@/features/auth/me'
 import { BlockedBar } from '@/features/contacts/blocked-bar'
@@ -21,20 +20,21 @@ import { ChatMenu } from '@/features/dialogs/chat-menu'
 import { usePerson, useUserLookup } from '@/features/contacts/queries'
 import { LeftDialogBar } from '@/features/groups/left-dialog-bar'
 import { OtherUnread } from '@/features/pip/other-unread'
-import { inPip, openPip, pipSupported } from '@/features/pip/pip'
+import { inPip } from '@/features/pip/pip'
+import { useOtherUnread } from '@/features/pip/use-other-unread'
 import { useSecretDialog, useSecretEpoch } from '@/features/secret/queries'
 import { PlayerSlot } from '@/features/voice/player-bar'
 import { useDocumentTitle } from '@/hooks/use-document-title'
 import { formatPresence } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { fadeInOutMotion } from '@/lib/presence'
 import { topics } from '@/sync/bridge'
 import { useLiveQuery } from '@/sync/live-query'
 import { usePresence } from '@/sync/transient'
 import type { ComposeTarget } from './compose'
 import { useGroupDialog, useViewChat } from './hooks'
+import { FOOTER_HEIGHT_VAR, GROUP_CALL_BANNER_HEIGHT } from './layout'
 import { MessageList } from './message-list'
-
-const ChatSearch = lazy(() => import('@/features/search/chat-search').then((m) => ({ default: m.ChatSearch })))
 
 /** 定位到某条消息：jumpTo 为它的 seq，收到后调用 onJumpHandled */
 type Jump = { jumpTo?: number; onJumpHandled?: () => void }
@@ -81,25 +81,32 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
 
   return (
     <ChatLayout
+      chatId={chatId}
       actions={
-        <ChatActions chatId={chatId} search={!secret}>
-          {!blocked && !secret && <CallButton chatId={chatId} peerId={peerId} person={person} />}
-        </ChatActions>
+        <ChatActions chatId={chatId}>{!blocked && !secret && <CallButton chatId={chatId} peerId={peerId} person={person} />}</ChatActions>
       }
       header={
         peer ? (
           <HeaderLink to="/u/$userId" params={{ userId: peerId }}>
-            <UserAvatar name={peer.name} image={peer.image} online={presence?.status === 'online'} />
-            <div className="grid min-w-0">
-              <h1 className="flex min-w-0 items-center gap-1">
-                {secret && <LockIcon className="size-3.5 shrink-0 text-primary" aria-label="Secret chat" />}
-                <span className="truncate text-sm font-medium">{peer.name}</span>
-              </h1>
-              {presence && <span className="truncate text-xs/4 text-muted-foreground">{formatPresence(presence)}</span>}
-            </div>
+            <UserAvatar name={peer.name} image={peer.image} size="lg" />
+            <HeaderName
+              name={peer.name}
+              icon={secret && <LockIcon className="size-3 shrink-0" aria-label="Secret chat" />}
+              detail={presence && formatPresence(presence)}
+            />
           </HeaderLink>
         ) : (
           <HeaderSkeleton />
+        )
+      }
+      footer={
+        blocked ? (
+          <BlockedBar userId={peerId} name={peer?.name ?? null} />
+        ) : (
+          <>
+            {secret && <JoiningBar chatId={chatId} />}
+            <Composer chatId={chatId} target={target} onCancel={() => setTarget(null)} onRestoreReply={restoreReply} />
+          </>
         )
       }
     >
@@ -111,14 +118,6 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
         onCompose={blocked ? undefined : setTarget}
         {...jump}
       />
-      {blocked ? (
-        <BlockedBar userId={peerId} name={peer?.name ?? null} />
-      ) : (
-        <>
-          {secret && <JoiningBar chatId={chatId} />}
-          <Composer chatId={chatId} target={target} onCancel={() => setTarget(null)} onRestoreReply={restoreReply} />
-        </>
-      )}
     </ChatLayout>
   )
 }
@@ -150,21 +149,23 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
 
   return (
     <ChatLayout
+      chatId={chatId}
       actions={<ChatActions chatId={chatId}>{member && !inPip && <GroupCallButton chatId={chatId} />}</ChatActions>}
       header={
         dialog ? (
           <HeaderLink to="/c/$chatId/info" params={{ chatId }}>
-            <UserAvatar name={dialog.title} image={null} />
-            <div className="grid min-w-0">
-              <h1 className="truncate text-sm font-medium">{dialog.title}</h1>
-              {member && count ? (
-                <span className="truncate text-xs/4 text-muted-foreground">{count === 1 ? '1 member' : `${count} members`}</span>
-              ) : null}
-            </div>
+            <UserAvatar name={dialog.title} image={null} size="lg" />
+            <HeaderName name={dialog.title} detail={member && count ? (count === 1 ? '1 member' : `${count} members`) : null} />
           </HeaderLink>
         ) : (
           <HeaderSkeleton />
         )
+      }
+      footer={
+        <>
+          {member && <Composer chatId={chatId} target={target} onCancel={() => setTarget(null)} onRestoreReply={restoreReply} />}
+          {dialog?.status === 'left' && <LeftDialogBar chatId={chatId} />}
+        </>
       }
     >
       <MessageList
@@ -177,8 +178,6 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
         {...jump}
       />
       {banner && <GroupCallBanner chatId={chatId} />}
-      {member && <Composer chatId={chatId} target={target} onCancel={() => setTarget(null)} onRestoreReply={restoreReply} />}
-      {dialog?.status === 'left' && <LeftDialogBar chatId={chatId} />}
     </ChatLayout>
   )
 }
@@ -187,91 +186,141 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
 function JoiningBar({ chatId }: { chatId: string }) {
   if (useSecretEpoch(chatId) !== null) return null
   return (
-    <div ref={fadeInOutMotion} className="mx-auto flex w-full max-w-3xl items-center gap-2 px-3 pt-3 text-sm text-muted-foreground">
-      <Spinner />
-      Setting up encryption on this device. Messages you send will go out once it’s ready.
-    </div>
-  )
-}
-
-/** 标题栏的占位：与 HeaderLink 里的头像、名字和第二行同样的位置 */
-function HeaderSkeleton() {
-  return (
-    <div className="flex min-w-0 items-center gap-2">
-      <Skeleton variant="avatar" className="size-8 shrink-0" />
-      <div className="grid w-32 min-w-0">
-        <SkeletonText className="w-24 text-sm" />
-        <SkeletonText className="w-16 text-xs/4" />
+    <div ref={fadeInOutMotion} className="mx-auto w-full max-w-3xl px-3">
+      <div className="flex items-center gap-2 rounded-3xl glass px-4 py-2 text-sm">
+        <Spinner />
+        Setting up encryption on this device. Messages you send will go out once it’s ready.
       </div>
     </div>
   )
 }
 
-/** 标题栏：点进资料页或群组信息；画中画里只显示，不跳转 */
-function HeaderLink(props: LinkProps & { children: ReactNode }) {
-  if (inPip) return <div className="flex min-w-0 items-center gap-2">{props.children}</div>
-  return <Link {...props} className="flex min-w-0 items-center gap-2" />
+/** 标题栏的占位：与 HeaderLink 里的头像、名字同样的位置 */
+function HeaderSkeleton() {
+  return (
+    <div className={HEADER_CENTER}>
+      <Skeleton variant="avatar" className="size-10 shrink-0" />
+      <div className="-mt-1 w-24 rounded-4xl glass px-3 py-1">
+        <SkeletonText className="w-full text-xs/4" />
+      </div>
+    </div>
+  )
 }
 
-/** 标题栏右侧：呼叫（私聊）、画中画、会话内搜索（秘密聊天没有）与更多菜单；画中画里换成其他会话的未读数 */
-function ChatActions({ chatId, search = true, children }: { chatId: string; search?: boolean; children?: ReactNode }) {
+/** 头像在上、名字在下，居中；比两侧按钮低一截，名字长了也不与它们重叠 */
+const HEADER_CENTER = 'relative flex max-w-full min-w-0 flex-col items-center'
+
+/** 标题栏中央：点进资料页或群组信息；画中画里只显示，不跳转 */
+function HeaderLink(props: LinkProps & { children: ReactNode }) {
+  if (inPip) return <div className={HEADER_CENTER}>{props.children}</div>
+  return <Link {...props} className={cn(HEADER_CENTER, 'group/header rounded-3xl outline-none')} />
+}
+
+/** 头像下面的名字胶囊：后面跟着在线状态或成员数，放不下时先截掉它们 */
+function HeaderName({ name, icon, detail }: { name: string; icon?: ReactNode; detail?: ReactNode }) {
+  return (
+    <div className="relative -mt-1 flex max-w-full min-w-0 items-center gap-1.5 rounded-4xl glass px-3 py-1 text-xs/4 group-focus-visible/header:ring-[3px] group-focus-visible/header:ring-ring/50">
+      <h1 className="flex min-w-0 items-center gap-1 font-medium">
+        {icon}
+        <span className="truncate">{name}</span>
+      </h1>
+      {detail && <span className="min-w-0 shrink-[99] truncate text-muted-foreground">{detail}</span>}
+    </div>
+  )
+}
+
+/** 标题栏右侧：呼叫与更多菜单；画中画里换成其他会话的未读数 */
+function ChatActions({ chatId, children }: { chatId: string; children?: ReactNode }) {
   if (inPip) return <OtherUnread chatId={chatId} />
   return (
     <>
       {children}
-      {pipSupported && (
-        <Tooltip>
-          <TooltipTrigger render={<Button variant="ghost" size="icon" onClick={() => void openPip(chatId)} />}>
-            <PictureInPicture2Icon />
-            <span className="sr-only">Picture-in-picture</span>
-          </TooltipTrigger>
-          <TooltipContent>Picture-in-picture</TooltipContent>
-        </Tooltip>
-      )}
-      {search && (
-        <Suspense>
-          <ChatSearch chatId={chatId} />
-        </Suspense>
-      )}
       <ChatMenu chatId={chatId} />
     </>
   )
 }
 
 /**
- * 标题栏最左边：手机上对话列表就是首页，像常见的聊天应用一样是返回箭头；桌面上收起、展开左栏。
+ * 标题栏最左边：手机上对话列表就是首页，像常见的聊天应用一样是返回箭头，带着其他会话的未读总数；桌面上收起、展开左栏。
  * 返回是后退一步（不新增历史，系统的返回手势不会又回到这个会话）；直接打开的换成首页
  */
-function NavButton() {
+function NavButton({ chatId = '' }: { chatId?: string }) {
   const { isMobile } = useSidebar()
   const router = useRouter()
   const canGoBack = useCanGoBack()
-  if (!isMobile) return <SidebarTrigger />
+  const unread = useOtherUnread(chatId)
+  if (!isMobile) return <SidebarTrigger variant="glass" size="icon-lg" />
+  const props = {
+    variant: 'glass',
+    size: unread > 0 ? 'lg' : 'icon-lg',
+    'aria-label': unread > 0 ? `Back to chats, ${unread} unread` : 'Back to chats',
+  } as const
+  const content = (
+    <>
+      <ChevronLeftIcon data-icon={unread > 0 ? 'inline-start' : undefined} className="size-5" />
+      {unread > 0 && <span className="tabular-nums">{unread > 99 ? '99+' : unread}</span>}
+    </>
+  )
   if (canGoBack) {
     return (
-      <Button variant="ghost" size="icon-sm" aria-label="Back" onClick={() => router.history.back()}>
-        <ArrowLeftIcon />
+      <Button {...props} onClick={() => router.history.back()}>
+        {content}
       </Button>
     )
   }
   return (
-    <Button variant="ghost" size="icon-sm" aria-label="Back to chats" nativeButton={false} render={<Link to="/" replace />}>
-      <ArrowLeftIcon />
+    <Button {...props} nativeButton={false} render={<Link to="/" replace />}>
+      {content}
     </Button>
   )
 }
 
-function ChatLayout({ header, actions, children }: { header: ReactNode; actions: ReactNode; children: ReactNode }) {
+/**
+ * 会话页的布局：消息占满整页，标题栏与底部的输入栏都浮在上面，没有整条底色，消息从它们下面滚过、到边缘淡出。
+ * 底部的高度随内容变化，量出后写进页面根元素的 CSS 变量，消息列表据此让出位置；
+ * 浮着的部分之间的空隙不拦截指针
+ */
+function ChatLayout({
+  chatId,
+  header,
+  actions,
+  footer,
+  children,
+}: {
+  chatId: string
+  header: ReactNode
+  actions: ReactNode
+  footer: ReactNode
+  children: ReactNode
+}) {
+  const { isMobile } = useSidebar()
+  const measureFooter = useCallback((el: HTMLDivElement) => {
+    const root = el.parentElement!
+    const update = () => root.style.setProperty(FOOTER_HEIGHT_VAR, `${el.offsetHeight}px`)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <div className="relative flex h-svh flex-col">
-      {/* 消息视口是滚动容器，标题栏浮在其上方，消息从毛玻璃下滚过 */}
-      <header className="app-blur absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-2 px-3">
-        {!inPip && <NavButton />}
-        {header}
-        <PlayerSlot />
-        <div className="ml-auto flex items-center gap-1">{actions}</div>
-      </header>
       {children}
+      <header className="pointer-events-none absolute inset-x-0 top-0 z-10 h-18">
+        <div className="absolute inset-x-3 top-1 flex justify-center *:pointer-events-auto">{header}</div>
+        {/* 两侧各占一半，让出中间的头像 */}
+        <div className="absolute top-1 left-3 flex max-w-[calc(50%-2.25rem)] items-center gap-2 *:pointer-events-auto md:w-[calc(50%-2.25rem)]">
+          {!inPip && <NavButton chatId={chatId} />}
+          <PlayerSlot compact={isMobile} />
+        </div>
+        <div className="absolute top-1 right-3 flex items-center gap-2 *:pointer-events-auto">{actions}</div>
+      </header>
+      <div
+        ref={measureFooter}
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col pb-[env(safe-area-inset-bottom)] *:pointer-events-auto"
+      >
+        {footer}
+      </div>
     </div>
   )
 }

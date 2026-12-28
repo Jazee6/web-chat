@@ -5,7 +5,6 @@ import { formatDuration } from 'shared/text'
 import { Badge } from '@/components/ui/badge'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupText } from '@/components/ui/input-group'
 import { Spinner } from '@/components/ui/spinner'
-import { cn } from '@/lib/utils'
 import type { RecorderState } from './recorder'
 import { Waveform } from './waveform-view'
 
@@ -43,7 +42,6 @@ export function RecordBar({
     <InputGroupButton
       variant="default"
       size="icon-sm"
-      className="ml-auto"
       aria-label="Send voice message"
       disabled={state.status === 'starting'}
       onClick={onSend}
@@ -52,9 +50,7 @@ export function RecordBar({
     </InputGroupButton>
   )
   const body = (
-    // 有回复目标时输入框组是纵向排列：自己撑满一行（否则实时波形分不到宽度），左右与回复目标条对齐；
-    // 否则在两侧按钮之间垂直居中，与输入框里的文字同高
-    <div className={cn('flex min-h-9 min-w-0 flex-1 items-center gap-2', top ? 'self-stretch px-3' : 'px-2')}>
+    <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
       {state.status === 'interrupted' ? (
         <InputGroupText>Recording stopped · {formatDuration(state.take.duration)}</InputGroupText>
       ) : (
@@ -74,25 +70,17 @@ export function RecordBar({
   )
 
   return (
-    <InputGroup variant="textarea">
-      {top ? (
-        <>
-          <InputGroupAddon align="block-start" className="flex-col items-stretch">
-            {top}
-          </InputGroupAddon>
-          {body}
-          <InputGroupAddon align="block-end">
-            {remove}
-            {send}
-          </InputGroupAddon>
-        </>
-      ) : (
-        <>
-          <InputGroupAddon align="inline-start">{remove}</InputGroupAddon>
-          {body}
-          <InputGroupAddon align="inline-end">{send}</InputGroupAddon>
-        </>
+    <InputGroup variant="glass" className="shrink-0">
+      {top && (
+        <InputGroupAddon align="block-start" className="flex-col items-stretch">
+          {top}
+        </InputGroupAddon>
       )}
+      <div className="flex items-center p-1">
+        {remove}
+        {body}
+        {send}
+      </div>
     </InputGroup>
   )
 }

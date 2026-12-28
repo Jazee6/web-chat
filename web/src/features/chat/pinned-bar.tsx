@@ -61,35 +61,36 @@ export function PinnedBar({
     // 出现时从上往下展开；上方多了或少了群组通话的横条时平滑挪到新位置
     <div
       ref={revealMotion}
-      className="app-blur absolute inset-x-0 top-(--top) z-10 flex h-16 items-center gap-1 px-3 transition-all duration-standard ease-enter"
+      className="absolute inset-x-0 top-(--top) z-10 mx-auto w-full max-w-3xl px-3 transition-all duration-standard ease-enter"
       style={{ '--top': `${top}px` } as CSSProperties}
     >
-      <Item
-        variant="quote"
-        size="xs"
-        render={<button type="button" />}
-        className="min-w-0 flex-1 cursor-pointer overflow-hidden text-left hover:bg-current/15"
-        onClick={() => {
-          onJump(current.seq)
-          setIndex((i + 1) % pinned.length)
-        }}
-      >
-        <ItemMedia variant="icon">
-          <PinIcon />
-        </ItemMedia>
-        {/* 换到下一条时新的从下面升上来，旧的往上离开 */}
-        <ItemContent key={current.seq} ref={riseMotion} className="min-w-0">
-          <ItemTitle>{pinned.length > 1 ? `Pinned message ${i + 1} of ${pinned.length}` : 'Pinned message'}</ItemTitle>
-          <ItemDescription>{summary(current)}</ItemDescription>
-        </ItemContent>
-      </Item>
-      <Tooltip>
-        <TooltipTrigger render={<Button variant="ghost" size="icon" onClick={() => setListOpen(true)} />}>
-          <ListIcon />
-          <span className="sr-only">All pinned messages</span>
-        </TooltipTrigger>
-        <TooltipContent>All pinned messages</TooltipContent>
-      </Tooltip>
+      <div className="flex h-13 items-center gap-1 overflow-hidden rounded-4xl glass pe-2">
+        <Item
+          size="xs"
+          render={<button type="button" />}
+          className="h-full min-w-0 flex-1 cursor-pointer overflow-hidden rounded-4xl py-0 ps-4 text-left hover:bg-current/5"
+          onClick={() => {
+            onJump(current.seq)
+            setIndex((i + 1) % pinned.length)
+          }}
+        >
+          <ItemMedia variant="icon">
+            <PinIcon />
+          </ItemMedia>
+          {/* 换到下一条时新的从下面升上来，旧的往上离开 */}
+          <ItemContent key={current.seq} ref={riseMotion} className="min-w-0 gap-0">
+            <ItemTitle>{pinned.length > 1 ? `Pinned message ${i + 1} of ${pinned.length}` : 'Pinned message'}</ItemTitle>
+            <ItemDescription>{summary(current)}</ItemDescription>
+          </ItemContent>
+        </Item>
+        <Tooltip>
+          <TooltipTrigger render={<Button variant="ghost" size="icon" onClick={() => setListOpen(true)} />}>
+            <ListIcon />
+            <span className="sr-only">All pinned messages</span>
+          </TooltipTrigger>
+          <TooltipContent>All pinned messages</TooltipContent>
+        </Tooltip>
+      </div>
       <ResponsiveDialog
         open={listOpen}
         onOpenChange={setListOpen}

@@ -213,6 +213,8 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* viewport-fit=cover：页面铺到屏幕边缘，横屏时让出刘海；底部由各页面浮着的横条自己让出 */
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
   html {
     @apply font-sans;
@@ -249,6 +251,10 @@
  * 气泡的小尾巴：垫在气泡下面填满下角的圆角，再向外探出 6px。底色由气泡的 variant 写在 ::after 上，形状用 mask 裁出，
  * 所以落在什么背景上都行
  */
+@utility chat-fade {
+  /* 会话页的消息从浮着的标题栏、输入栏下面滚过，到页面上下边缘淡出 */
+  mask-image: linear-gradient(to bottom, transparent, black 4.5rem, black calc(100% - var(--chat-footer, 0px)), transparent);
+}
 @utility bubble-tail {
   isolation: isolate;
   &::after {

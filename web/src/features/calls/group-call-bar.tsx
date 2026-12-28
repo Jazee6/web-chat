@@ -55,8 +55,8 @@ export function GroupCallButton({ chatId }: { chatId: string }) {
       <TooltipTrigger
         render={
           <Button
-            variant="ghost"
-            size="icon"
+            variant="glass"
+            size="icon-lg"
             disabled={!here && !canJoin}
             onClick={() => (here ? morphCall(() => setGroupMinimized(false)) : void joinGroupCall(chatId))}
           />
@@ -81,26 +81,28 @@ export function GroupCallBanner({ chatId }: { chatId: string }) {
   const count = call.participants.length
   const shown = call.participants.slice(0, 3)
   return (
-    <div ref={revealMotion} className="app-blur absolute inset-x-0 top-14 z-10 flex h-12 items-center gap-3 px-3">
-      <AvatarGroup className="shrink-0">
-        {shown.map((p) => (
-          <UserAvatar key={p.user_id} name={users.get(p.user_id)?.name ?? null} image={users.get(p.user_id)?.image ?? null} size="sm" />
-        ))}
-        {count > shown.length && <AvatarGroupCount>+{count - shown.length}</AvatarGroupCount>}
-      </AvatarGroup>
-      <div className="grid min-w-0 flex-1">
-        <span className="truncate text-sm font-medium">Group call</span>
-        <span className="truncate text-xs/4 text-muted-foreground">{count === 1 ? '1 participant' : `${count} participants`}</span>
+    <div ref={revealMotion} className="absolute inset-x-0 top-18 z-10 mx-auto w-full max-w-3xl px-3">
+      <div className="flex h-12 items-center gap-3 rounded-4xl glass ps-3 pe-2">
+        <AvatarGroup className="shrink-0">
+          {shown.map((p) => (
+            <UserAvatar key={p.user_id} name={users.get(p.user_id)?.name ?? null} image={users.get(p.user_id)?.image ?? null} size="sm" />
+          ))}
+          {count > shown.length && <AvatarGroupCount>+{count - shown.length}</AvatarGroupCount>}
+        </AvatarGroup>
+        <div className="grid min-w-0 flex-1">
+          <span className="truncate text-sm font-medium">Group call</span>
+          <span className="truncate text-xs/4 text-muted-foreground">{count === 1 ? '1 participant' : `${count} participants`}</span>
+        </div>
+        {here ? (
+          <Button size="sm" variant="secondary" onClick={() => morphCall(() => setGroupMinimized(false))}>
+            Open
+          </Button>
+        ) : (
+          <Button size="sm" disabled={!canJoin} onClick={() => void joinGroupCall(chatId)}>
+            Join
+          </Button>
+        )}
       </div>
-      {here ? (
-        <Button size="sm" variant="secondary" onClick={() => morphCall(() => setGroupMinimized(false))}>
-          Open
-        </Button>
-      ) : (
-        <Button size="sm" disabled={!canJoin} onClick={() => void joinGroupCall(chatId)}>
-          Join
-        </Button>
-      )}
     </div>
   )
 }

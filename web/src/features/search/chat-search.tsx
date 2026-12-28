@@ -1,15 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { FileIcon, HistoryIcon, SearchIcon } from 'lucide-react'
+import { FileIcon, HistoryIcon } from 'lucide-react'
 import { MAX_PAGE_LIMIT } from 'shared/protocol'
 
-import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { Progress } from '@/components/ui/progress'
 import { toast } from '@/components/ui/toast'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useMe } from '@/features/auth/me'
 import { useDebounced } from '@/hooks/use-debounced'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -28,12 +26,19 @@ const TITLE = 'Search messages'
 const DESCRIPTION = 'Search this chat’s messages on this device.'
 
 /**
- * 会话内搜索：标题栏的按钮或 Cmd/Ctrl+F 打开。选中一条就关闭并定位到它。
+ * 会话内搜索：标题栏「更多」菜单里的 Search 或 Cmd/Ctrl+F 打开。选中一条就关闭并定位到它。
  * 关键词与选中项在离开会话前一直保留（组件随会话切换重建）
  */
-export function ChatSearch({ chatId }: { chatId: string }) {
+export function ChatSearch({
+  chatId,
+  open,
+  onOpenChange: setOpen,
+}: {
+  chatId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const isMobile = useIsMobile()
-  const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState('')
   const navigate = useNavigate()
@@ -48,7 +53,7 @@ export function ChatSearch({ chatId }: { chatId: string }) {
     }
     addEventListener('keydown', onKeyDown)
     return () => removeEventListener('keydown', onKeyDown)
-  }, [])
+  }, [setOpen])
 
   const jump = (seq: number) => {
     setOpen(false)
@@ -64,39 +69,28 @@ export function ChatSearch({ chatId }: { chatId: string }) {
     </Command>
   )
 
-  return (
-    <>
-      <Tooltip>
-        <TooltipTrigger render={<Button variant="ghost" size="icon" onClick={() => setOpen(true)} />}>
-          <SearchIcon />
-          <span className="sr-only">{TITLE}</span>
-        </TooltipTrigger>
-        <TooltipContent>{TITLE}</TooltipContent>
-      </Tooltip>
-      {isMobile ? (
-        <Drawer open={open} onOpenChange={setOpen}>
-          {/* 触屏打开时默认只聚焦弹层（不弹键盘）；搜索就是要输入，直接聚焦输入框 */}
-          <DrawerContent initialFocus={inputRef}>
-            <DrawerHeader className="sr-only">
-              <DrawerTitle>{TITLE}</DrawerTitle>
-              <DrawerDescription>{DESCRIPTION}</DrawerDescription>
-            </DrawerHeader>
-            {command}
-          </DrawerContent>
-        </Drawer>
-      ) : (
-        // 不用 CommandDialog：它把隐藏的标题放在弹窗外面，关着时也留在无障碍树里
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogContent variant="command" showCloseButton={false}>
-            <DialogHeader className="sr-only">
-              <DialogTitle>{TITLE}</DialogTitle>
-              <DialogDescription>{DESCRIPTION}</DialogDescription>
-            </DialogHeader>
-            {command}
-          </DialogContent>
-        </Dialog>
-      )}
-    </>
+  return isMobile ? (
+    <Drawer open={open} onOpenChange={setOpen}>
+      {/* 触屏打开时默认只聚焦弹层（不弹键盘）；搜索就是要输入，直接聚焦输入框 */}
+      <DrawerContent initialFocus={inputRef}>
+        <DrawerHeader className="sr-only">
+          <DrawerTitle>{TITLE}</DrawerTitle>
+          <DrawerDescription>{DESCRIPTION}</DrawerDescription>
+        </DrawerHeader>
+        {command}
+      </DrawerContent>
+    </Drawer>
+  ) : (
+    // 不用 CommandDialog：它把隐藏的标题放在弹窗外面，关着时也留在无障碍树里
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent variant="command" showCloseButton={false}>
+        <DialogHeader className="sr-only">
+          <DialogTitle>{TITLE}</DialogTitle>
+          <DialogDescription>{DESCRIPTION}</DialogDescription>
+        </DialogHeader>
+        {command}
+      </DialogContent>
+    </Dialog>
   )
 }
 

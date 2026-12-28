@@ -23,12 +23,14 @@ export function BlockedBar({ userId, name }: { userId: string; name: string | nu
   }
 
   return (
-    <div ref={fadeInOutMotion} className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 p-3">
-      <span className="text-sm text-muted-foreground">You blocked {name ?? 'this person'}.</span>
-      <Button variant="outline" size="sm" disabled={pending} onClick={() => void unblock()}>
-        {pending && <Spinner data-icon="inline-start" />}
-        Unblock
-      </Button>
+    <div ref={fadeInOutMotion} className="mx-auto w-full max-w-3xl px-3 pt-2 pb-3">
+      <div className="flex min-h-12 items-center justify-between gap-3 rounded-4xl glass py-1.5 ps-4 pe-2">
+        <span className="text-sm">You blocked {name ?? 'this person'}.</span>
+        <Button variant="outline" size="sm" disabled={pending} onClick={() => void unblock()}>
+          {pending && <Spinner data-icon="inline-start" />}
+          Unblock
+        </Button>
+      </div>
     </div>
   )
 }

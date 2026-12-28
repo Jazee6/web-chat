@@ -14,10 +14,11 @@ import { cn } from '@/lib/utils'
 
 import { Button } from '@/components/ui/button'
 import { trackItem } from './item-motion'
+import { HEADER_HEIGHT } from './layout'
 import { ScrollController, ScrollerContext, useController } from './message-scroller-controller'
 
 /** 定位到锚点时锚点上方留出的距离；也是可见性判定时顶部让出的高度（浮在上方的标题栏）。默认值，见 MessageScroller 的 peek */
-const PEEK = 64
+const PEEK = HEADER_HEIGHT + 8
 /** 这些按键会滚动视口：视为用户接管滚动 */
 const SCROLL_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '])
 
@@ -82,7 +83,7 @@ function MessageScrollerViewport({ className, ref, ...props }: ComponentProps<'d
       onPointerDown={(e) => e.target === e.currentTarget && controller.onUserScroll(e.pointerType === 'touch')}
       // 视口由自己保持，关掉浏览器的滚动锚定，免得两套机制叠加
       className={cn(
-        'size-full min-h-0 min-w-0 scroll-fade-b scrollbar-thin scrollbar-gutter-both overflow-y-auto overscroll-contain contain-content [overflow-anchor:none]',
+        'size-full min-h-0 min-w-0 chat-fade scrollbar-thin scrollbar-gutter-both overflow-y-auto overscroll-contain contain-content [overflow-anchor:none]',
         className,
       )}
       {...props}
@@ -182,11 +183,11 @@ function MessageScrollerButton({ onClick, ...props }: ComponentProps<typeof Butt
     <div
       data-active={away}
       inert={!away}
-      className="absolute bottom-4 left-1/2 -translate-x-1/2 transition duration-standard ease-enter data-[active=false]:pointer-events-none data-[active=false]:opacity-0 data-[active=false]:duration-fast data-[active=false]:ease-exit motion-safe:data-[active=false]:translate-y-full motion-safe:data-[active=false]:scale-95"
+      className="absolute bottom-[calc(var(--chat-footer)+0.25rem)] left-1/2 -translate-x-1/2 transition duration-standard ease-enter data-[active=false]:pointer-events-none data-[active=false]:opacity-0 data-[active=false]:duration-fast data-[active=false]:ease-exit motion-safe:data-[active=false]:translate-y-full motion-safe:data-[active=false]:scale-95"
     >
       <Button
-        variant="floating"
-        size="icon-sm"
+        variant="glass"
+        size="icon"
         onClick={(e) => {
           onClick?.(e)
           if (e.defaultPrevented) return
