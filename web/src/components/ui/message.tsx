@@ -58,17 +58,14 @@ function MessageHeader({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-/**
- * 消息的时刻。有鼠标时悬停这条消息才出现，在气泡对侧的空白处；触屏上藏在右缘外，
- * 左拖列表时随 --peek 移进来（祖先带 data-peek，见 message-gestures.tsx）
- */
+/** 左拖列表时露出的时刻：在右缘外，随 --peek 移进来（祖先带 data-peek，见 message-gestures.tsx）。鼠标悬停时的是 BubbleTime */
 function MessageTime({ className, ...props }: React.ComponentProps<'span'>) {
   return (
     <span
       data-slot="message-time"
       aria-hidden
       className={cn(
-        'pointer-events-none absolute end-0 bottom-2 text-xs text-muted-foreground tabular-nums pointer-coarse:invisible pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:group-hover/message:opacity-100 pointer-fine:group-data-[align=end]/message:start-0 pointer-fine:group-data-[align=end]/message:end-auto in-data-peek:visible! in-data-peek:start-auto! in-data-peek:end-0! in-data-peek:translate-x-[calc(100%+0.75rem+var(--peek))] in-data-peek:opacity-100! in-data-[peek=release]:transition-transform in-data-[peek=release]:duration-standard',
+        'pointer-events-none absolute end-0 bottom-2 hidden translate-x-[calc(100%+0.75rem+var(--peek))] text-xs text-muted-foreground tabular-nums in-data-peek:block in-data-[peek=release]:transition-transform in-data-[peek=release]:duration-standard',
         className,
       )}
       {...props}

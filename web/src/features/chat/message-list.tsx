@@ -56,7 +56,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
-import { Bubble, BubbleContent, BubbleReaction, BubbleReactions } from '@/components/ui/bubble'
+import { Bubble, BubbleContent, BubbleReaction, BubbleReactions, BubbleTime } from '@/components/ui/bubble'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -1068,6 +1068,7 @@ function ChatMessage({
                 onToggle={canReact ? (e) => void react(e) : undefined}
               />
             )}
+            <BubbleTime>{formatTime(row.date)}</BubbleTime>
           </ContextMenuTrigger>
           <ContextMenuContent>
             {canReact && (

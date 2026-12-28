@@ -162,4 +162,19 @@ function BubbleReaction({
   })
 }
 
-export { BubbleGroup, Bubble, BubbleContent, BubbleReactions, BubbleReaction }
+/** 消息的时刻：有鼠标时悬停这条消息才出现，贴在气泡朝屏幕中央的一侧，与最后一行文字平齐。触屏上用 MessageTime */
+function BubbleTime({ className, ...props }: React.ComponentProps<'span'>) {
+  return (
+    <span
+      data-slot="bubble-time"
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute start-full bottom-2 ms-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums opacity-0 transition-opacity select-none group-hover/message:opacity-100 group-data-[align=end]/message:start-auto group-data-[align=end]/message:end-full group-data-[align=end]/message:ms-0 group-data-[align=end]/message:me-2 in-data-peek:hidden',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+export { BubbleGroup, Bubble, BubbleContent, BubbleReactions, BubbleReaction, BubbleTime }
