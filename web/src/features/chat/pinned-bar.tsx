@@ -74,13 +74,17 @@ export function PinnedBar({
             setIndex((i + 1) % pinned.length)
           }}
         >
-          <ItemMedia variant="icon">
+          {/* 条是固定高度的，图标对着两行文字的中间，不像列表项那样对齐第一行 */}
+          <ItemMedia
+            variant="icon"
+            className="group-has-data-[slot=item-description]/item:translate-y-0 group-has-data-[slot=item-description]/item:self-center"
+          >
             <PinIcon />
           </ItemMedia>
           {/* 换到下一条时新的从下面升上来，旧的往上离开 */}
           <ItemContent key={current.seq} ref={riseMotion} className="min-w-0 gap-0">
             <ItemTitle>{pinned.length > 1 ? `Pinned message ${i + 1} of ${pinned.length}` : 'Pinned message'}</ItemTitle>
-            <ItemDescription>{summary(current)}</ItemDescription>
+            <ItemDescription className="line-clamp-1">{summary(current)}</ItemDescription>
           </ItemContent>
         </Item>
         <Tooltip>

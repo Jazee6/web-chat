@@ -126,8 +126,8 @@ export function DialogList() {
   )
 }
 
-/** 最后一条消息的一行描述；没有消息时为 null */
-function usePreview(row: DialogRow) {
+/** 最后一条消息的一行描述；没有消息时为 null。withSender：群组里标出别人的名字，自己发的标 You */
+function usePreview(row: DialogRow, withSender = true) {
   const me = useMe()
   const users = useUsers()
   if (row.top_sender_id === null) return null
@@ -153,7 +153,7 @@ function usePreview(row: DialogRow) {
           : row.top_kind === 'sticker'
             ? describeMedia({ kind: 'sticker' })
             : row.top_text
-  return sender ? `${sender}: ${text}` : text
+  return withSender && sender ? `${sender}: ${text}` : text
 }
 
 /** 要显示的未读数：正在贴底阅读的会话来消息时马上就读到，不显示，免得闪一下 */
@@ -330,7 +330,8 @@ export function DialogItem({ row }: { row: DialogRow }) {
 
 /** 置顶对话网格里的一格：大头像下面是名字；有未读时头像右下角是未读数，新消息浮在头像上方。左下角标出秘密、只读与静音 */
 function PinnedItem({ row }: { row: DialogRow }) {
-  const preview = usePreview(row)
+  // 一格很窄，加上发送者就看不到内容了
+  const preview = usePreview(row, false)
   const unread = useUnread(row)
   const link = useDialogLink(row)
   const [deleteAlert, confirmDelete] = useDeleteDialog(row)
@@ -357,9 +358,9 @@ function PinnedItem({ row }: { row: DialogRow }) {
             <span className="max-w-full truncate text-center font-medium">{row.name ?? ' '}</span>
             {unread > 0 && preview && (
               <div ref={fadeInOutMotion} className="absolute inset-x-1 top-1 flex justify-center">
-                <div className="max-w-full rounded-2xl bg-bubble px-2.5 py-1 text-xs/4 font-normal wrap-anywhere text-bubble-foreground ring-2 ring-sidebar max-md:ring-background">
-                  {/* 内边距放在外面：截断后的第三行会露在同一元素的内边距里 */}
-                  <div className="line-clamp-2">{preview}</div>
+                {/* 只有一行：再高就盖住头像了 */}
+                <div className="max-w-full truncate rounded-full bg-bubble px-2.5 py-1 text-xs/4 font-normal text-bubble-foreground ring-2 ring-sidebar max-md:ring-background">
+                  {preview}
                 </div>
               </div>
             )}
