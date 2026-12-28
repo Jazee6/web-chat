@@ -101,9 +101,7 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
               {typing.length > 0 ? (
                 <span className="truncate text-xs/4 text-muted-foreground shimmer">{typingText(typing, null)}</span>
               ) : presence ? (
-                <span className="truncate text-xs/4 text-muted-foreground">
-                  {formatPresence(presence)}
-                </span>
+                <span className="truncate text-xs/4 text-muted-foreground">{formatPresence(presence)}</span>
               ) : null}
             </div>
           </HeaderLink>
@@ -115,9 +113,7 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
       <MessageList
         chatId={chatId}
         isGroup={false}
-        emptyText={
-          secret ? 'Messages in this chat are end-to-end encrypted.' : peer ? `Say hello to ${peer.name}.` : 'Say hello.'
-        }
+        emptyText={secret ? 'Messages in this chat are end-to-end encrypted.' : peer ? `Say hello to ${peer.name}.` : 'Say hello.'}
         canPin={!blocked && !secret}
         onCompose={blocked ? undefined : setTarget}
         {...jump}
@@ -138,12 +134,16 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
   const me = useMe()
   const dialog = useGroupDialog(chatId)
   const owner =
-    useLiveQuery<{ role: string }>('SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?', [chatId, me.id], [
-      topics.members(chatId),
-    ])?.[0]?.role === 'owner'
-  const count = useLiveQuery<{ n: number }>('SELECT count(*) AS n FROM chat_members WHERE chat_id = ?', [chatId], [
-    topics.members(chatId),
-  ])?.[0]?.n
+    useLiveQuery<{ role: string }>(
+      'SELECT role FROM chat_members WHERE chat_id = ? AND user_id = ?',
+      [chatId, me.id],
+      [topics.members(chatId)],
+    )?.[0]?.role === 'owner'
+  const count = useLiveQuery<{ n: number }>(
+    'SELECT count(*) AS n FROM chat_members WHERE chat_id = ?',
+    [chatId],
+    [topics.members(chatId)],
+  )?.[0]?.n
   const [target, setTarget] = useState<ComposeTarget | null>(null)
   // 恢复草稿里的回复目标；用户已经选了别的目标就不动
   const restoreReply = (t: ComposeTarget) => setTarget((cur) => cur ?? t)
@@ -169,9 +169,7 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
               {member && typing.length > 0 ? (
                 <span className="truncate text-xs/4 text-muted-foreground shimmer">{typingText(typing, users)}</span>
               ) : member && count ? (
-                <span className="truncate text-xs/4 text-muted-foreground">
-                  {count === 1 ? '1 member' : `${count} members`}
-                </span>
+                <span className="truncate text-xs/4 text-muted-foreground">{count === 1 ? '1 member' : `${count} members`}</span>
               ) : null}
             </div>
           </HeaderLink>
@@ -195,7 +193,6 @@ function GroupChat({ chatId, ...jump }: { chatId: string } & Jump) {
     </ChatLayout>
   )
 }
-
 
 /** 秘密聊天里本设备还没加入：可以先写，加入后才发出去 */
 function JoiningBar({ chatId }: { chatId: string }) {
@@ -302,7 +299,9 @@ export function ChatNotFound() {
           <EmptyMedia variant="icon">
             <MessageCircleOffIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={1}>Chat not found</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={1}>
+            Chat not found
+          </EmptyTitle>
           <EmptyDescription>This chat doesn’t exist or you’re not a member.</EmptyDescription>
         </EmptyHeader>
         {!inPip && (

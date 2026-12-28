@@ -35,9 +35,7 @@ function LinkCard({ url, preview, photo, loading }: { url: URL; preview: Prepare
         </ItemMedia>
         <ItemContent>
           <ItemTitle>{preview.title}</ItemTitle>
-          <ItemDescription>
-            Group invite · {preview.member_count === 1 ? '1 member' : `${preview.member_count} members`}
-          </ItemDescription>
+          <ItemDescription>Group invite · {preview.member_count === 1 ? '1 member' : `${preview.member_count} members`}</ItemDescription>
         </ItemContent>
       </Item>
     )
@@ -79,7 +77,12 @@ export function SentLinkCard({ text, json }: { text: string; json: string }) {
   if (!url) return null
   const preview = JSON.parse(json) as LinkPreview
   if (preview.type === 'invite') return <LinkCard url={url} preview={preview} />
-  const photo = preview.photo && { src: mediaUrl(preview.photo.key), w: preview.photo.w, h: preview.photo.h, thumbhash: preview.photo.thumbhash }
+  const photo = preview.photo && {
+    src: mediaUrl(preview.photo.key),
+    w: preview.photo.w,
+    h: preview.photo.h,
+    thumbhash: preview.photo.thumbhash,
+  }
   return <LinkCard url={url} preview={{ type: 'web', title: preview.title }} photo={photo} />
 }
 
@@ -95,4 +98,3 @@ export function PendingLinkCard({ text, json, randomId }: { text: string; json: 
   const photo = link.photo && { src, w: link.photo.w, h: link.photo.h, thumbhash: link.photo.thumbhash }
   return <LinkCard url={url} preview={link.preview} photo={photo} />
 }
-

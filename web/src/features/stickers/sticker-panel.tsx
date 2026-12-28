@@ -90,7 +90,9 @@ export function StickerPanel({
             <EmptyMedia variant="icon">
               <StickerIcon />
             </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={2}>No stickers yet</EmptyTitle>
+            <EmptyTitle role="heading" aria-level={2}>
+              No stickers yet
+            </EmptyTitle>
             <EmptyDescription>Add an image from this device, or add photos and stickers from chats.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -106,10 +108,7 @@ export function StickerPanel({
           <div className="grid grid-cols-[repeat(auto-fill,minmax(4rem,1fr))] gap-1">
             {stickers.map((s) => (
               <ContextMenu key={s.key}>
-                <ContextMenuTrigger
-                  render={<Button variant="overlay" size="tile" aria-label="Send sticker" />}
-                  onClick={() => onSend(s)}
-                >
+                <ContextMenuTrigger render={<Button variant="overlay" size="tile" aria-label="Send sticker" />} onClick={() => onSend(s)}>
                   <StickerImage src={mediaUrl(s.key)} w={s.w} h={s.h} size={CELL} />
                 </ContextMenuTrigger>
                 <ContextMenuContent>

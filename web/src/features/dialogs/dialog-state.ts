@@ -26,7 +26,11 @@ export async function setPinned(chatId: string, pinned: boolean) {
   try {
     await call('updateDialog', { chatId, pinned })
   } catch (e) {
-    toast.add({ type: 'error', title: pinned ? "Couldn't pin the chat" : "Couldn't unpin the chat", description: opErrorMessage(e, 'Try again.') })
+    toast.add({
+      type: 'error',
+      title: pinned ? "Couldn't pin the chat" : "Couldn't unpin the chat",
+      description: opErrorMessage(e, 'Try again.'),
+    })
   }
 }
 
@@ -36,6 +40,10 @@ export async function setMuted(chatId: string, ms: number | null) {
   try {
     await call('updateDialog', { chatId, mutedUntil })
   } catch (e) {
-    toast.add({ type: 'error', title: ms === 0 ? "Couldn't unmute the chat" : "Couldn't mute the chat", description: opErrorMessage(e, 'Try again.') })
+    toast.add({
+      type: 'error',
+      title: ms === 0 ? "Couldn't unmute the chat" : "Couldn't mute the chat",
+      description: opErrorMessage(e, 'Try again.'),
+    })
   }
 }

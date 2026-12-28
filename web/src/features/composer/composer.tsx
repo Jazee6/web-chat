@@ -292,7 +292,8 @@ export function Composer({
       const full = t ? `${t}\n${shared.text}` : shared.text
       // oxlint-disable-next-line react/set-state-in-effect
       setText(safeSlice(full, MAX_TEXT_LENGTH))
-      if (tooLong(full)) toast.add({ type: 'info', title: 'Shared text was shortened', description: `Messages can be up to ${MAX_TEXT_LENGTH} characters.` })
+      if (tooLong(full))
+        toast.add({ type: 'info', title: 'Shared text was shortened', description: `Messages can be up to ${MAX_TEXT_LENGTH} characters.` })
     }
     if (shared.files.length > 0) addFiles(shared.files, 'auto')
     textareaRef.current?.focus()

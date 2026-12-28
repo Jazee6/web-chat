@@ -2,8 +2,7 @@ import { newGroupChatId, privateChatId, type Update } from 'shared/protocol'
 import { describe, expect, it } from 'vitest'
 import { chatWrites, connect, createUser, eventually, randomId, userWrites } from './helpers'
 
-const newMessages = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
+const newMessages = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
 
 describe('回复', () => {
   it('回复带上 reply_to，对方与历史都能看到；写入与普通发送相同', async () => {

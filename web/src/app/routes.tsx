@@ -45,10 +45,7 @@ export function Chat() {
   const { chatId } = useParams({ from: '/app/c/$chatId' })
   const { m } = useSearch({ from: '/app/c/$chatId' })
   const navigate = useNavigate({ from: '/c/$chatId' })
-  const onJumpHandled = useCallback(
-    () => void navigate({ search: {}, replace: true, viewTransition: false }),
-    [navigate],
-  )
+  const onJumpHandled = useCallback(() => void navigate({ search: {}, replace: true, viewTransition: false }), [navigate])
   return <ChatPage chatId={chatId} jumpTo={m} onJumpHandled={onJumpHandled} />
 }
 

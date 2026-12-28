@@ -2,12 +2,12 @@
 
 数据存在四个地方，每处只存自己拥有的数据：
 
-| 存储 | 拥有的数据 | 访问方 |
-| --- | --- | --- |
-| D1 `DIRECTORY` | better-auth 的身份数据（用户、会话、IdP 账号关联），以及用户名唯一索引 | Worker（better-auth）、UserDO |
-| `UserDO` SQLite | 一个用户的设备、对话列表、设置、联系人与拉黑 | 自身 |
-| `ChatDO` SQLite | 一个会话的消息、成员 | 自身 |
-| 客户端 SQLite（OPFS） | 已同步数据的本地副本、发件箱、本地全文索引 | 同步 Worker |
+| 存储                  | 拥有的数据                                                             | 访问方                        |
+| --------------------- | ---------------------------------------------------------------------- | ----------------------------- |
+| D1 `DIRECTORY`        | better-auth 的身份数据（用户、会话、IdP 账号关联），以及用户名唯一索引 | Worker（better-auth）、UserDO |
+| `UserDO` SQLite       | 一个用户的设备、对话列表、设置、联系人与拉黑                           | 自身                          |
+| `ChatDO` SQLite       | 一个会话的消息、成员                                                   | 自身                          |
+| 客户端 SQLite（OPFS） | 已同步数据的本地副本、发件箱、本地全文索引                             | 同步 Worker                   |
 
 ## 写入成本约定
 
@@ -31,12 +31,12 @@
 
 表结构由 `server/scripts/gen-auth-schema.ts` 根据 better-auth 1.7.x 的配置生成，作为 `wrangler d1 migrations` 的迁移文件纳入仓库。核心表如下：
 
-| 表 | 用途 | 本应用关心的字段 |
-| --- | --- | --- |
-| `user` | 用户资料，以 IdP 为准，每次登录时覆盖 | `id`（也是 `UserDO` 的名字）、`name`、`email`、`image`（IdP 头像 URL）；`username`、`bio` 为后续计划扩展 |
-| `session` | 登录会话，对应本应用的**设备** | `id`（即 `device_id`）、`userId`、`expiresAt`、`userAgent`、`idpSessionId`（IdP 会话，ID Token 的 `sid`） |
-| `account` | 与 IdP 账号的关联 | `providerId`、`accountId`（IdP 的 `sub`） |
-| `verification` | OAuth `state` / PKCE 等临时数据 | — |
+| 表             | 用途                                  | 本应用关心的字段                                                                                          |
+| -------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `user`         | 用户资料，以 IdP 为准，每次登录时覆盖 | `id`（也是 `UserDO` 的名字）、`name`、`email`、`image`（IdP 头像 URL）；`username`、`bio` 为后续计划扩展  |
+| `session`      | 登录会话，对应本应用的**设备**        | `id`（即 `device_id`）、`userId`、`expiresAt`、`userAgent`、`idpSessionId`（IdP 会话，ID Token 的 `sid`） |
+| `account`      | 与 IdP 账号的关联                     | `providerId`、`accountId`（IdP 的 `sub`）                                                                 |
+| `verification` | OAuth `state` / PKCE 等临时数据       | —                                                                                                         |
 
 - 用户资料需要被任何人按 ID 或用户名查到，因此以 D1 为准；`UserDO` 可以缓存自己的资料。
 - `users.get`、`users.resolve` 等读取路径直接查询 D1（未来负载增长时可切换至 D1 Sessions API 读副本）。
@@ -266,10 +266,10 @@ CREATE TABLE secret_epochs (chat_id TEXT, epoch INTEGER, key BLOB, leaves TEXT, 
 
 ## 数据生命周期
 
-| 事件 | 处理 |
-| --- | --- |
-| 撤回消息 | `kind = recalled`，清空内容，更新 `pts`；媒体对象由 `ChatDO` 立即删除（失败的只记日志） |
-| 退出 / 被移除 | `ChatDO.members.left_seq` 记下离开的服务消息；`UserDO.dialogs.status = left`（只读对话）。群主退出时群主身份转给最早入群的成员 |
-| 删除对话 | 适用于只读对话与秘密聊天：`UserDO.dialogs.status = deleted`（墓碑行保留，供其他设备同步删除），客户端删除本地消息；秘密聊天会同时清除服务端密文、提交与加密媒体并同步删除对方对话 |
-| 解散会话 / 删除账号（计划中） | 计划通过 `PurgeWorkflow` 实现：逐个成员移除对话、删除 R2 对象、最后调用 `ctx.storage.deleteAll()` |
-| 自毁消息（计划中） | 计划通过 `ChatDO` Alarm 到期删除 |
+| 事件                          | 处理                                                                                                                                                                              |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 撤回消息                      | `kind = recalled`，清空内容，更新 `pts`；媒体对象由 `ChatDO` 立即删除（失败的只记日志）                                                                                           |
+| 退出 / 被移除                 | `ChatDO.members.left_seq` 记下离开的服务消息；`UserDO.dialogs.status = left`（只读对话）。群主退出时群主身份转给最早入群的成员                                                    |
+| 删除对话                      | 适用于只读对话与秘密聊天：`UserDO.dialogs.status = deleted`（墓碑行保留，供其他设备同步删除），客户端删除本地消息；秘密聊天会同时清除服务端密文、提交与加密媒体并同步删除对方对话 |
+| 解散会话 / 删除账号（计划中） | 计划通过 `PurgeWorkflow` 实现：逐个成员移除对话、删除 R2 对象、最后调用 `ctx.storage.deleteAll()`                                                                                 |
+| 自毁消息（计划中）            | 计划通过 `ChatDO` Alarm 到期删除                                                                                                                                                  |

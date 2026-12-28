@@ -28,7 +28,11 @@ function drawerOpen() {
   return document.querySelector('[data-slot="sidebar"][data-mobile="true"]') !== null
 }
 
-function types({ fromLocation, toLocation, pathChanged }: {
+function types({
+  fromLocation,
+  toLocation,
+  pathChanged,
+}: {
   fromLocation?: ParsedLocation
   toLocation: ParsedLocation
   pathChanged: boolean

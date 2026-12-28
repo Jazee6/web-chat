@@ -42,7 +42,13 @@ describe('标记 cookie 跟随会话 cookie', () => {
 
   it('设置会话时一并设置 Lax 标记', () => {
     const res = mirrorSignedIn(
-      new Response(null, { status: 302, headers: { Location: '/', 'Set-Cookie': '__Secure-better-auth.session_token=abc.sig; Max-Age=5184000; Path=/; HttpOnly; Secure; SameSite=Strict' } }),
+      new Response(null, {
+        status: 302,
+        headers: {
+          Location: '/',
+          'Set-Cookie': '__Secure-better-auth.session_token=abc.sig; Max-Age=5184000; Path=/; HttpOnly; Secure; SameSite=Strict',
+        },
+      }),
       true,
     )
     expect(res.status).toBe(302)
@@ -51,7 +57,10 @@ describe('标记 cookie 跟随会话 cookie', () => {
 
   it('清除会话时一并清除标记', () => {
     const res = mirrorSignedIn(
-      Response.json({ success: true }, { headers: { 'Set-Cookie': 'better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict' } }),
+      Response.json(
+        { success: true },
+        { headers: { 'Set-Cookie': 'better-auth.session_token=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict' } },
+      ),
       false,
     )
     expect(marker(res)).toBe('signed_in=; Max-Age=0; Path=/; SameSite=Lax')

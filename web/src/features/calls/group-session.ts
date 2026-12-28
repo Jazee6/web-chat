@@ -576,7 +576,11 @@ function fail(e: unknown) {
 function report(e: unknown, title: string) {
   if (e instanceof OpFailure && e.code === 'call_ended') return finish('The call has ended')
   console.warn(title, e)
-  toast.add({ type: 'error', title, description: e instanceof DOMException && e.name === 'NotAllowedError' ? 'Permission was denied.' : undefined })
+  toast.add({
+    type: 'error',
+    title,
+    description: e instanceof DOMException && e.name === 'NotAllowedError' ? 'Permission was denied.' : undefined,
+  })
 }
 
 const errorText = (e: unknown) => callErrorText(e, { forbidden: 'You’re not a member of this group' })

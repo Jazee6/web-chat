@@ -167,7 +167,9 @@ export class ChatDO extends DurableObject<Env> {
     this.secret = info.has(SECRET_KEY) ? (JSON.parse(info.get(SECRET_KEY)!) as SecretMeta) : null
     this.secretSlot = info.get(SECRET_SLOT_KEY) ?? null
     this.devices = new Map(
-      [...info].filter(([k]) => k.startsWith(DEVICES_KEY)).map(([k, value]) => [k.slice(DEVICES_KEY.length), JSON.parse(value) as string[]]),
+      [...info]
+        .filter(([k]) => k.startsWith(DEVICES_KEY))
+        .map(([k, value]) => [k.slice(DEVICES_KEY.length), JSON.parse(value) as string[]]),
     )
     this.deleted = info.has(DELETED_KEY)
     this.members = new Map(
@@ -313,8 +315,19 @@ export class ChatDO extends DurableObject<Env> {
     this.sql.run(
       `INSERT INTO messages (seq, pts, sender_id, random_id, date, kind, text, entities, media, action, reply_to, fwd_from, preview)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      row.seq, row.pts, row.sender_id, row.random_id, row.date, row.kind, row.text, row.entities, row.media, row.action, row.reply_to,
-      row.fwd_from, row.preview,
+      row.seq,
+      row.pts,
+      row.sender_id,
+      row.random_id,
+      row.date,
+      row.kind,
+      row.text,
+      row.entities,
+      row.media,
+      row.action,
+      row.reply_to,
+      row.fwd_from,
+      row.preview,
     )
     const message = this.toMessage(row, senderId)
     this.remember(row, message)
@@ -371,7 +384,10 @@ export class ChatDO extends DurableObject<Env> {
     this.sql.run(
       `INSERT INTO members (user_id, role, joined_at, left_seq) VALUES (?, ?, ?, ?)
        ON CONFLICT (user_id) DO UPDATE SET role = excluded.role, joined_at = excluded.joined_at, left_seq = excluded.left_seq`,
-      userId, member.role, member.joined_at, member.left_seq,
+      userId,
+      member.role,
+      member.joined_at,
+      member.left_seq,
     )
     this.members.set(userId, member)
   }
@@ -536,7 +552,9 @@ export class ChatDO extends DurableObject<Env> {
   private deleteMedia(keys: string[]) {
     if (keys.length === 0) return
     this.ctx.waitUntil(
-      deleteR2Keys(this.env.MEDIA, keys).catch((e: unknown) => console.error('media delete failed', { chat_id: this.chatId, error: String(e) })),
+      deleteR2Keys(this.env.MEDIA, keys).catch((e: unknown) =>
+        console.error('media delete failed', { chat_id: this.chatId, error: String(e) }),
+      ),
     )
   }
 
@@ -665,8 +683,19 @@ export class ChatDO extends DurableObject<Env> {
     this.sql.run(
       `UPDATE messages SET pts = ?, kind = ?, text = ?, entities = ?, media = ?, action = ?, reply_to = ?, edit_date = ?, reactions = ?,
        pinned_at = ?, fwd_from = ?, preview = ? WHERE seq = ?`,
-      changed.pts, changed.kind, changed.text, changed.entities, changed.media, changed.action, changed.reply_to, changed.edit_date,
-      changed.reactions, changed.pinned_at, changed.fwd_from, changed.preview, changed.seq,
+      changed.pts,
+      changed.kind,
+      changed.text,
+      changed.entities,
+      changed.media,
+      changed.action,
+      changed.reply_to,
+      changed.edit_date,
+      changed.reactions,
+      changed.pinned_at,
+      changed.fwd_from,
+      changed.preview,
+      changed.seq,
     )
     // 去重窗口内重放原来的发送请求时，返回的也是最新的内容；回应者可能不是发送者，所以按发送者的视角（带 random_id）
     const recent = this.recent.get(`${changed.sender_id}:${changed.random_id}`)
@@ -1017,7 +1046,10 @@ export class ChatDO extends DurableObject<Env> {
     const action: ServiceAction = { type: 'call', call_id: c.call_id, result, ...duration }
     this.append(c.caller_id, callRandomId(c.call_id), service(action), this.currentMembers(), true)
     const call: Call = { ...this.toCall(c), state: 'ended', result }
-    this.notifyCall(call, [c.caller_id, c.callee_id].filter((id) => id !== except))
+    this.notifyCall(
+      call,
+      [c.caller_id, c.callee_id].filter((id) => id !== except),
+    )
     return call
   }
 
@@ -1075,8 +1107,7 @@ export class ChatDO extends DurableObject<Env> {
     const cur = this.call
     if (!cur || cur.call_id !== callId || !onDevice(cur, userId, deviceId)) return err('call_ended')
     const isCaller = userId === cur.caller_id
-    const hadLoss =
-      cur.lost_at !== null || (isCaller ? typeof cur.caller_lost_at === 'number' : typeof cur.callee_lost_at === 'number')
+    const hadLoss = cur.lost_at !== null || (isCaller ? typeof cur.caller_lost_at === 'number' : typeof cur.callee_lost_at === 'number')
     if (hadLoss) {
       const next: CallState = {
         ...cur,
@@ -1190,7 +1221,13 @@ export class ChatDO extends DurableObject<Env> {
     if (!g) {
       // 去重窗口内重放已经结束的那次发起
       if (this.recent.has(`${userId}:${callRandomId(callId)}`)) return err('call_ended')
-      const message = this.append(userId, callRandomId(callId), service({ type: 'group_call', call_id: callId }), this.currentMembers(), true)
+      const message = this.append(
+        userId,
+        callRandomId(callId),
+        service({ type: 'group_call', call_id: callId }),
+        this.currentMembers(),
+        true,
+      )
       g = { call_id: callId, started_by: userId, started_at: now, seq: message.seq, joined: [], participants: {} }
     }
     const prev = g.participants[userId]
@@ -1200,7 +1237,14 @@ export class ChatDO extends DurableObject<Env> {
       joined: g.joined.includes(userId) ? g.joined : [...g.joined, userId],
       participants: {
         ...g.participants,
-        [userId]: { device_id: deviceId, session_id: null, tracks: {}, muted: prev?.muted ?? !starting, joined_at: prev?.joined_at ?? now, lost_at: null },
+        [userId]: {
+          device_id: deviceId,
+          session_id: null,
+          tracks: {},
+          muted: prev?.muted ?? !starting,
+          joined_at: prev?.joined_at ?? now,
+          lost_at: null,
+        },
       },
     }
     await this.putGroupCall(next)
@@ -1350,7 +1394,9 @@ export class ChatDO extends DurableObject<Env> {
     deviceId: string,
     callId: string,
     wanted: { user_id: string; slot: CallSlot; rid?: SimulcastRid }[],
-  ): Promise<Result<{ sdp: string | null; tracks: ({ user_id: string; slot: CallSlot } & ({ track: string; mid: string } | { error: 'gone' }))[] }>> {
+  ): Promise<
+    Result<{ sdp: string | null; tracks: ({ user_id: string; slot: CallSlot } & ({ track: string; mid: string } | { error: 'gone' }))[] }>
+  > {
     const p = this.participant(userId, deviceId, callId)
     const g = this.groupCall
     if (!p || !g) return err('call_ended')
@@ -1360,7 +1406,8 @@ export class ChatDO extends DurableObject<Env> {
       return owner?.session_id && track ? { ...w, session: owner.session_id, name: track.name } : null
     })
     const found = resolved.filter((r) => r !== null)
-    if (found.length === 0) return ok({ sdp: null, tracks: wanted.map((w) => ({ user_id: w.user_id, slot: w.slot, error: 'gone' as const })) })
+    if (found.length === 0)
+      return ok({ sdp: null, tracks: wanted.map((w) => ({ user_id: w.user_id, slot: w.slot, error: 'gone' as const })) })
     const res = await this.sfuOp(async () => {
       const session = await this.sessionOf(userId, deviceId, callId, p)
       const pulled = await this.sfu.pull(
@@ -1382,7 +1429,9 @@ export class ChatDO extends DurableObject<Env> {
     const tracks = resolved.map((r, k) => {
       const w = wanted[k]!
       const mid = r ? mids[i++] : null
-      return r && mid ? { user_id: w.user_id, slot: w.slot, track: r.name, mid } : { user_id: w.user_id, slot: w.slot, error: 'gone' as const }
+      return r && mid
+        ? { user_id: w.user_id, slot: w.slot, track: r.name, mid }
+        : { user_id: w.user_id, slot: w.slot, error: 'gone' as const }
     })
     return ok({ sdp: offer?.sdp ?? null, tracks })
   }
@@ -1545,7 +1594,12 @@ export class ChatDO extends DurableObject<Env> {
     for (const id of pair) this.putMember(id, { role: 'member', joined_at: now, left_seq: null, last_read_seq: 0 })
     this.sql.run(
       'INSERT INTO commits (epoch, sender_id, device_id, date, data, welcome, adds, removes) VALUES (1, ?, ?, ?, NULL, ?, ?, ?)',
-      creatorId, deviceId, now, welcome, JSON.stringify(adds), '[]',
+      creatorId,
+      deviceId,
+      now,
+      welcome,
+      JSON.stringify(adds),
+      '[]',
     )
     const message = this.append(creatorId, randomId, service({ type: 'secret_create' }), pair)
     return ok({ message, chat: this.snapshot })
@@ -1608,7 +1662,7 @@ export class ChatDO extends DurableObject<Env> {
     const s = this.secret!
     if (!s.leaves.some((l) => l.device_id === deviceId && l.user_id === userId)) return err('forbidden')
     if (epoch !== s.epoch + 1) return err('stale_epoch')
-    if (adds.length + removes.length === 0 || (adds.length > 0) !== (welcome !== undefined)) return err('bad_request')
+    if (adds.length + removes.length === 0 || adds.length > 0 !== (welcome !== undefined)) return err('bad_request')
     const leaves = new Set(s.leaves.map((l) => l.device_id))
     const removing = new Set(removes)
     if (removing.size !== removes.length || removes.some((id) => !leaves.has(id))) return err('bad_request')
@@ -1625,7 +1679,14 @@ export class ChatDO extends DurableObject<Env> {
 
     this.sql.run(
       'INSERT INTO commits (epoch, sender_id, device_id, date, data, welcome, adds, removes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      epoch, userId, deviceId, Date.now(), data, welcome ?? null, JSON.stringify(adds), JSON.stringify(removes),
+      epoch,
+      userId,
+      deviceId,
+      Date.now(),
+      data,
+      welcome ?? null,
+      JSON.stringify(adds),
+      JSON.stringify(removes),
     )
     this.putSecret({
       epoch,
@@ -1850,10 +1911,12 @@ export class ChatDO extends DurableObject<Env> {
    */
   private scheduleFlush() {
     if (this.flushing) return
-    this.flushing = Promise.resolve().then(() => this.flush()).finally(() => {
-      this.flushing = null
-      if (this.pending.size > 0) this.scheduleFlush()
-    })
+    this.flushing = Promise.resolve()
+      .then(() => this.flush())
+      .finally(() => {
+        this.flushing = null
+        if (this.pending.size > 0) this.scheduleFlush()
+      })
     this.ctx.waitUntil(this.flushing)
   }
 
@@ -1895,7 +1958,8 @@ export class ChatDO extends DurableObject<Env> {
     this.sql.run(
       `INSERT INTO fanout_retry (user_id, attempts, next_at) VALUES (?, 1, ?)
        ON CONFLICT (user_id) DO UPDATE SET next_at = min(next_at, excluded.next_at)`,
-      userId, nextAt,
+      userId,
+      nextAt,
     )
     await this.armAlarm(nextAt)
   }
@@ -1927,15 +1991,27 @@ export class ChatDO extends DurableObject<Env> {
       for (let i = 0; i < queued.length; i += OUTBOX_BATCH) {
         const chunk = queued.slice(i, i + OUTBOX_BATCH)
         try {
-          await this.deliver(userId, chunk.flatMap((r) => JSON.parse(r.events) as FanoutEvent[]))
+          await this.deliver(
+            userId,
+            chunk.flatMap((r) => JSON.parse(r.events) as FanoutEvent[]),
+          )
         } catch (e) {
           console.error('fanout retry failed', { chat_id: this.chatId, user_id: userId, attempts, error: String(e) })
-          this.sql.run('UPDATE fanout_retry SET attempts = ?, next_at = ? WHERE user_id = ?', attempts + 1, Date.now() + retryDelay(attempts), userId)
+          this.sql.run(
+            'UPDATE fanout_retry SET attempts = ?, next_at = ? WHERE user_id = ?',
+            attempts + 1,
+            Date.now() + retryDelay(attempts),
+            userId,
+          )
           return
         }
         this.sql.run('DELETE FROM fanout_outbox WHERE user_id = ? AND id <= ?', userId, chunk.at(-1)!.id)
       }
-      this.sql.run('DELETE FROM fanout_retry WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM fanout_outbox WHERE user_id = ?)', userId, userId)
+      this.sql.run(
+        'DELETE FROM fanout_retry WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM fanout_outbox WHERE user_id = ?)',
+        userId,
+        userId,
+      )
     })
   }
 

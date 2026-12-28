@@ -2,8 +2,7 @@ import { MAX_GROUP_MEMBERS, newGroupChatId, parseInviteCode, type Dialog, type U
 import { describe, expect, it } from 'vitest'
 import { chatWrites, connect, createUser, eventually, inUser, randomId, userWrites, type Client } from './helpers'
 
-const newMessages = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
+const newMessages = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
 
 const lastDialog = (updates: Update[], chatId: string): Dialog | undefined =>
   updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId ? [u.ev.dialog] : [])).at(-1)

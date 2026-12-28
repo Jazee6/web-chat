@@ -45,11 +45,7 @@ function writeMe(me: Me | null) {
 /** 本地库之外、属于本账号的本机状态：角标、favicon、通知与推送订阅、媒体缓存、还没发出的分享内容 */
 async function clearDeviceState() {
   clearBadge()
-  await Promise.all([
-    resetPushOnDevice().catch(() => {}),
-    clearMediaCache().catch(() => {}),
-    clearShare().catch(() => {}),
-  ])
+  await Promise.all([resetPushOnDevice().catch(() => {}), clearMediaCache().catch(() => {}), clearShare().catch(() => {})])
 }
 
 function setRemoved(removed: boolean) {

@@ -2,8 +2,7 @@ import { MAX_GROUP_MEMBERS, newGroupChatId, type Dialog, type Message, type Upda
 import { describe, expect, it } from 'vitest'
 import { chatWrites, connect, createUser, eventually, inChat, randomId, uid, userWrites, type Client } from './helpers'
 
-const newMessages = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
+const newMessages = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
 
 const lastDialog = (updates: Update[], chatId: string): Dialog | undefined =>
   updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId ? [u.ev.dialog] : [])).at(-1)
@@ -32,13 +31,19 @@ describe('chats.create', () => {
     const { owner, others, co, cs, chatId } = await group(2, 'Team')
 
     expect(lastDialog(co.updates, chatId)).toMatchObject({
-      kind: 'group', title: 'Team', status: 'member', top_seq: 1, last_read_seq: 1,
+      kind: 'group',
+      title: 'Team',
+      status: 'member',
+      top_seq: 1,
+      last_read_seq: 1,
       top_preview: { kind: 'service', action: { type: 'chat_create' } },
     })
     expect(lastDialog(cs[0]!.updates, chatId)).toMatchObject({ title: 'Team', status: 'member', top_seq: 1, last_read_seq: 0 })
     const [created] = newMessages(cs[1]!.updates)
     expect(created).toMatchObject({
-      seq: 1, sender_id: owner.id, kind: 'service',
+      seq: 1,
+      sender_id: owner.id,
+      kind: 'service',
       action: { type: 'chat_create', title: 'Team', user_ids: others.map((u) => u.id) },
     })
 
@@ -118,7 +123,9 @@ describe('chats.addMembers', () => {
     const res = await cs[0]!.call('chats.addMembers', { chat_id: chatId, random_id: randomId(), user_ids: [newcomer.id] })
     expect(res).toMatchObject({ ok: true, r: { seq: 3 } })
     // 之前的历史不算未读，只有拉进群的这条
-    await eventually(() => expect(lastDialog(cn.updates, chatId)).toMatchObject({ title: 'Team', status: 'member', top_seq: 3, last_read_seq: 2 }))
+    await eventually(() =>
+      expect(lastDialog(cn.updates, chatId)).toMatchObject({ title: 'Team', status: 'member', top_seq: 3, last_read_seq: 2 }),
+    )
     expect(newMessages(cn.updates).at(-1)).toMatchObject({
       sender_id: others[0]!.id,
       action: { type: 'members_add', user_ids: [newcomer.id] },
@@ -157,9 +164,10 @@ describe('chats.addMembers', () => {
       ok: false,
       e: 'forbidden',
     })
-    expect(
-      await cx.call('chats.addMembers', { chat_id: `p:${outsider.id}:zz`, random_id: randomId(), user_ids: [outsider.id] }),
-    ).toEqual({ ok: false, e: 'bad_request' })
+    expect(await cx.call('chats.addMembers', { chat_id: `p:${outsider.id}:zz`, random_id: randomId(), user_ids: [outsider.id] })).toEqual({
+      ok: false,
+      e: 'bad_request',
+    })
   })
 })
 

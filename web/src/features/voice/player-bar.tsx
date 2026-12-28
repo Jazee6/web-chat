@@ -41,9 +41,11 @@ export function PlayerSlot({ compact = false }: { compact?: boolean }) {
 function Slot({ player, compact }: { player: Playing; compact: boolean }) {
   const { chatId, seq } = player.track
   // 正在播的语音被撤回（或者整个会话从本地删除）：停止
-  const rows = useLiveQuery<{ kind: string }>('SELECT kind FROM messages WHERE chat_id = ? AND seq = ?', [chatId, seq], [
-    topics.chat(chatId),
-  ])
+  const rows = useLiveQuery<{ kind: string }>(
+    'SELECT kind FROM messages WHERE chat_id = ? AND seq = ?',
+    [chatId, seq],
+    [topics.chat(chatId)],
+  )
   const gone = rows !== undefined && rows[0]?.kind !== 'media'
   useEffect(() => {
     if (gone) close()

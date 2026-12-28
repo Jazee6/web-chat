@@ -347,8 +347,7 @@ type OutboxBase = {
   created_at: number
 }
 type OutboxContent =
-  | { kind: 'text'; text: string; entities: MessageEntity[] | null; link: OutboxLink | null }
-  | { kind: 'media'; media: OutboxMedia[] }
+  { kind: 'text'; text: string; entities: MessageEntity[] | null; link: OutboxLink | null } | { kind: 'media'; media: OutboxMedia[] }
 export type OutboxRow = OutboxBase & OutboxContent
 export type NewOutboxRow = Omit<OutboxBase, 'state' | 'created_at'> & OutboxContent
 
@@ -500,10 +499,7 @@ export class Store {
   scheduleMuteExpiry() {
     clearTimeout(this.muteTimer)
     const now = Date.now()
-    const next = this.db.selectValue('SELECT min(muted_until) FROM dialogs WHERE muted_until > ? AND muted_until < ?', [
-      now,
-      MUTE_FOREVER,
-    ])
+    const next = this.db.selectValue('SELECT min(muted_until) FROM dialogs WHERE muted_until > ? AND muted_until < ?', [now, MUTE_FOREVER])
     if (next === undefined || next === null) return
     this.muteTimer = setTimeout(
       () => {
@@ -601,7 +597,13 @@ export class Store {
               pinned_rank = excluded.pinned_rank, muted_until = excluded.muted_until, unread_mentions = excluded.unread_mentions
             WHERE excluded.pts > dialogs.pts`,
       bind: [
-        d.chat_id, d.kind, d.title, d.status, peer, d.pts, d.top_seq,
+        d.chat_id,
+        d.kind,
+        d.title,
+        d.status,
+        peer,
+        d.pts,
+        d.top_seq,
         p?.sender_id ?? null,
         p?.kind ?? null,
         p?.kind === 'text' ? p.text : p?.kind === 'file' ? p.name : p?.kind === 'cipher' ? p.cipher : null,
@@ -610,7 +612,11 @@ export class Store {
         p?.kind === 'voice' ? p.duration : p?.kind === 'album' ? (p.duration ?? null) : null,
         p?.kind === 'service' ? JSON.stringify(p.action) : null,
         p?.date ?? null,
-        d.chat_pts, d.last_read_seq, d.peer_read_seq, d.pinned_rank, d.muted_until,
+        d.chat_pts,
+        d.last_read_seq,
+        d.peer_read_seq,
+        d.pinned_rank,
+        d.muted_until,
         d.unread_mentions.length > 0 ? JSON.stringify(d.unread_mentions) : null,
       ],
     })
@@ -630,7 +636,15 @@ export class Store {
     for (const table of ['dialogs', 'messages', 'chats', 'chat_members', 'outbox', 'drafts', 'played', 'secret_groups', 'secret_epochs']) {
       this.db.exec({ sql: `DELETE FROM ${table} WHERE chat_id = ?`, bind: [chatId] })
     }
-    this.touch(topics.dialogs, topics.dialog(chatId), topics.outbox, topics.drafts, topics.chat(chatId), topics.members(chatId), topics.secret(chatId))
+    this.touch(
+      topics.dialogs,
+      topics.dialog(chatId),
+      topics.outbox,
+      topics.drafts,
+      topics.chat(chatId),
+      topics.members(chatId),
+      topics.secret(chatId),
+    )
   }
 
   // ---------- 草稿 ----------
@@ -759,7 +773,12 @@ export class Store {
                 random_id = coalesce(excluded.random_id, messages.random_id)
               WHERE excluded.pts >= messages.pts`,
         bind: [
-          chatId, m.seq, m.pts, m.sender_id, m.date, m.kind,
+          chatId,
+          m.seq,
+          m.pts,
+          m.sender_id,
+          m.date,
+          m.kind,
           m.kind === 'text' ? m.text : null,
           m.kind === 'text' && m.entities ? JSON.stringify(m.entities) : null,
           m.kind === 'media' ? JSON.stringify(m.media) : null,
@@ -823,9 +842,7 @@ export class Store {
 
   /** 还没解开的对话摘要 */
   cipherPreviews(): { chat_id: string; top_seq: number; pts: number; top_sender_id: string; top_text: string }[] {
-    return this.db.selectObjects(
-      "SELECT chat_id, top_seq, pts, top_sender_id, top_text FROM dialogs WHERE top_kind = 'cipher'",
-    ) as never
+    return this.db.selectObjects("SELECT chat_id, top_seq, pts, top_sender_id, top_text FROM dialogs WHERE top_kind = 'cipher'") as never
   }
 
   /**
@@ -853,7 +870,9 @@ export class Store {
         plain?.reactions ? JSON.stringify(plain.reactions) : null,
         randomId,
         keepCipher ? 1 : 0,
-        chatId, seq, pts,
+        chatId,
+        seq,
+        pts,
       ],
     })
     if (this.db.changes() > 0) this.touch(topics.chat(chatId))
@@ -871,7 +890,8 @@ export class Store {
         p?.kind === 'album' ? p.count : null,
         p?.kind === 'album' ? (p.videos ?? null) : null,
         p?.kind === 'voice' ? p.duration : p?.kind === 'album' ? (p.duration ?? null) : null,
-        chatId, pts,
+        chatId,
+        pts,
       ],
     })
     if (this.db.changes() > 0) this.touch(topics.dialogs, topics.dialog(chatId))
@@ -881,7 +901,10 @@ export class Store {
   duplicateRandomId(chatId: string, seq: number, senderId: string, randomId: number): boolean {
     return (
       this.db.selectValue('SELECT 1 FROM messages WHERE chat_id = ? AND sender_id = ? AND random_id = ? AND seq != ?', [
-        chatId, senderId, randomId, seq,
+        chatId,
+        senderId,
+        randomId,
+        seq,
       ]) !== undefined
     )
   }
@@ -894,7 +917,10 @@ export class Store {
     if (replace) this.db.exec('DELETE FROM secret_keys')
     for (const k of keys) {
       if (k.last_resort) this.db.exec('DELETE FROM secret_keys WHERE last_resort = 1')
-      this.db.exec({ sql: 'INSERT OR REPLACE INTO secret_keys (ref, private, last_resort) VALUES (?, ?, ?)', bind: [k.ref, k.private, Number(k.last_resort)] })
+      this.db.exec({
+        sql: 'INSERT OR REPLACE INTO secret_keys (ref, private, last_resort) VALUES (?, ?, ?)',
+        bind: [k.ref, k.private, Number(k.last_resort)],
+      })
     }
   }
 
@@ -914,7 +940,10 @@ export class Store {
             ON CONFLICT (chat_id) DO UPDATE SET epoch = excluded.epoch, join_epoch = excluded.join_epoch, state = excluded.state`,
       bind: [chatId, epoch, joinEpoch, state],
     })
-    this.db.exec({ sql: 'INSERT OR REPLACE INTO secret_epochs (chat_id, epoch, key, leaves) VALUES (?, ?, ?, ?)', bind: [chatId, epoch, key, leaves] })
+    this.db.exec({
+      sql: 'INSERT OR REPLACE INTO secret_epochs (chat_id, epoch, key, leaves) VALUES (?, ?, ?, ?)',
+      bind: [chatId, epoch, key, leaves],
+    })
     this.touch(topics.secret(chatId))
   }
 
@@ -951,7 +980,10 @@ export class Store {
 
   /** 已经解开的文本消息里编辑时要保留的部分 */
   plainText(chatId: string, seq: number): { random_id: number; reply_to: number | null } | null {
-    const row = this.db.selectObjects("SELECT random_id, reply_to FROM messages WHERE chat_id = ? AND seq = ? AND kind = 'text'", [chatId, seq])[0]
+    const row = this.db.selectObjects("SELECT random_id, reply_to FROM messages WHERE chat_id = ? AND seq = ? AND kind = 'text'", [
+      chatId,
+      seq,
+    ])[0]
     if (!row || row.random_id === null) return null
     return { random_id: Number(row.random_id), reply_to: row.reply_to === null ? null : Number(row.reply_to) }
   }
@@ -977,10 +1009,7 @@ export class Store {
     if (unique.length === 0) return []
     const known = new Set(
       this.db
-        .selectValues(`SELECT seq FROM messages WHERE chat_id = ? AND seq IN (${unique.map(() => '?').join(', ')})`, [
-          chatId,
-          ...unique,
-        ])
+        .selectValues(`SELECT seq FROM messages WHERE chat_id = ? AND seq IN (${unique.map(() => '?').join(', ')})`, [chatId, ...unique])
         .map(Number),
     )
     return unique.filter((seq) => !known.has(seq))
@@ -1010,12 +1039,15 @@ export class Store {
         sql: `INSERT OR IGNORE INTO outbox (random_id, chat_id, kind, text, entities, media, link, reply_to, state, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
         bind: [
-          row.random_id, row.chat_id, row.kind,
+          row.random_id,
+          row.chat_id,
+          row.kind,
           row.kind === 'text' ? row.text : null,
           row.kind === 'text' && row.entities ? JSON.stringify(row.entities) : null,
           row.kind === 'media' ? JSON.stringify(row.media) : null,
           row.kind === 'text' && row.link ? JSON.stringify(row.link) : null,
-          row.reply_to, at++,
+          row.reply_to,
+          at++,
         ],
       })
       this.touch(topics.outbox, topics.chat(row.chat_id))
@@ -1029,10 +1061,9 @@ export class Store {
 
   /** 该会话下一条待发送的消息 */
   nextOutbox(chatId: string): OutboxRow | null {
-    const row = this.db.selectObjects(
-      "SELECT * FROM outbox WHERE chat_id = ? AND state = 'pending' ORDER BY created_at LIMIT 1",
-      [chatId],
-    )[0]
+    const row = this.db.selectObjects("SELECT * FROM outbox WHERE chat_id = ? AND state = 'pending' ORDER BY created_at LIMIT 1", [
+      chatId,
+    ])[0]
     return row ? toOutboxRow(row) : null
   }
 
@@ -1079,7 +1110,10 @@ export class Store {
   clearUploaded(randomId: number) {
     const row = this.outboxRow(randomId)
     if (row?.kind === 'media') {
-      this.setOutboxMedia(randomId, row.media.map((m) => ('preview' in m ? { ...m, key: undefined, preview_key: undefined } : { ...m, key: undefined })))
+      this.setOutboxMedia(
+        randomId,
+        row.media.map((m) => ('preview' in m ? { ...m, key: undefined, preview_key: undefined } : { ...m, key: undefined })),
+      )
     } else if (row?.link?.state === 'ready' && row.link.photo) {
       this.setOutboxLink(row, { ...row.link, photo: { ...row.link.photo, key: undefined } })
     }
@@ -1091,12 +1125,18 @@ export class Store {
       sql: `INSERT OR IGNORE INTO messages (chat_id, seq, pts, sender_id, date, kind, text, entities, media, preview, reply_to, random_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       bind: [
-        row.chat_id, r.seq, r.pts, this.me, r.date, row.kind,
+        row.chat_id,
+        r.seq,
+        r.pts,
+        this.me,
+        r.date,
+        row.kind,
         row.kind === 'text' ? row.text : null,
         row.kind === 'text' && row.entities ? JSON.stringify(row.entities) : null,
         media ? JSON.stringify(media) : null,
         preview ? JSON.stringify(preview) : null,
-        row.reply_to, row.random_id,
+        row.reply_to,
+        row.random_id,
       ],
     })
     this.deleteOutbox(row.random_id)

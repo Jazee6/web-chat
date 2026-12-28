@@ -22,7 +22,15 @@ type Photo = { type: 'photo'; key: string; preview_key: string; w: number; h: nu
 type Video = { type: 'video'; key: string; preview_key: string; w: number; h: number; size: number; duration: number; thumbhash: string }
 type MediaFile = { type: 'file'; key: string; name: string; mime: string; size: number }
 type Voice = { type: 'voice'; key: string; mime: 'audio/webm' | 'audio/mp4'; size: number; duration: number; waveform: string }
-type Sticker = { type: 'sticker'; key: string; mime: 'image/webp' | 'image/png' | 'image/gif'; w: number; h: number; size: number; thumbhash: string }
+type Sticker = {
+  type: 'sticker'
+  key: string
+  mime: 'image/webp' | 'image/png' | 'image/gif'
+  w: number
+  h: number
+  size: number
+  thumbhash: string
+}
 // 消息体：{ kind: 'media'; media: (Photo | Video)[] /* 1–10 */ | [MediaFile] | [Voice] | [Sticker]; reply_to?: number }
 ```
 
@@ -71,14 +79,14 @@ sequenceDiagram
 
 ## 客户端处理
 
-| 类型 | 处理 |
-| --- | --- |
-| 图片 | `createImageBitmap` → `OffscreenCanvas` 缩放：大图长边 2560，预览图长边 800，编码为 WebP；浏览器不支持编码 WebP 时（Safari）退回 JPEG，并先铺白底。ThumbHash 由 100×100 以内的缩略图算出，约 25 字节，内联进消息 |
-| GIF | 原样上传，保留动画；预览图取第一帧。气泡里直接显示原图，才能播放动画 |
-| 文件 | 原样上传，不做预览 |
-| 视频 | mediabunny（WebCodecs）在 Web Worker 里转码为 H.264/AAC MP4（长边 1280），本来就合格的只重新封装；第一帧作为封面。见 [§ 视频](#视频) |
-| 语音 | `MediaRecorder` 录 Opus（WebM），不支持时退回 MP4；录完解码整段录音得出时长与 64 点波形，内联进消息。见 [§ 语音消息](#语音消息) |
-| 链接预览卡片的图片 | 长边 800 的 WebP（Safari 为 JPEG）与 ThumbHash，只有一个对象，见 [§ 链接预览](#链接预览) |
+| 类型               | 处理                                                                                                                                                                                                             |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 图片               | `createImageBitmap` → `OffscreenCanvas` 缩放：大图长边 2560，预览图长边 800，编码为 WebP；浏览器不支持编码 WebP 时（Safari）退回 JPEG，并先铺白底。ThumbHash 由 100×100 以内的缩略图算出，约 25 字节，内联进消息 |
+| GIF                | 原样上传，保留动画；预览图取第一帧。气泡里直接显示原图，才能播放动画                                                                                                                                             |
+| 文件               | 原样上传，不做预览                                                                                                                                                                                               |
+| 视频               | mediabunny（WebCodecs）在 Web Worker 里转码为 H.264/AAC MP4（长边 1280），本来就合格的只重新封装；第一帧作为封面。见 [§ 视频](#视频)                                                                             |
+| 语音               | `MediaRecorder` 录 Opus（WebM），不支持时退回 MP4；录完解码整段录音得出时长与 64 点波形，内联进消息。见 [§ 语音消息](#语音消息)                                                                                  |
+| 链接预览卡片的图片 | 长边 800 的 WebP（Safari 为 JPEG）与 ThumbHash，只有一个对象，见 [§ 链接预览](#链接预览)                                                                                                                         |
 
 - **入口**：输入框左侧的加号菜单分"图片与视频"（Photo or Video）与"文件"两个入口。图片与视频入口压缩、转码后进相册，文件入口原样发送。粘贴、拖拽与系统分享面板进来的 `video/*` 按视频处理。
 - **粘贴与拖拽**：浏览器能解码的位图（JPEG / PNG / WebP / AVIF / BMP，以及能解码的 HEIC）和 GIF 按图片处理，其余按文件处理。从图片入口选到浏览器解码不了的图（例如 Chrome 里的 HEIC），自动改为按文件发送。
@@ -94,8 +102,8 @@ sequenceDiagram
 ```ts
 type LinkPhoto = { key: string; w: number; h: number; thumbhash: string }
 type LinkPreview =
-  | { type: 'web'; title: string | null; photo?: LinkPhoto }      // 都没有：抓不到，或者是 http 链接
-  | { type: 'invite'; title: string; member_count: number }      // 本站的邀请链接：发送时的群名与人数
+  | { type: 'web'; title: string | null; photo?: LinkPhoto } // 都没有：抓不到，或者是 http 链接
+  | { type: 'invite'; title: string; member_count: number } // 本站的邀请链接：发送时的群名与人数
 // 文本消息体：{ kind: 'text'; text; …; preview?: LinkPreview }，没有卡片时不出现
 ```
 
@@ -227,12 +235,12 @@ R2 里只有密文，见 [06 § 端到端加密](./06-auth-and-security.md#端�
 
 开发与生产共用一个桶，开发环境上传的对象都在 `dev/` 下。
 
-| 配置 | 值 |
-| --- | --- |
-| CORS | `http://localhost:5173`、`https://chat.vuiki.com` 可以 `GET` / `PUT`；允许的请求头：`content-type`、`content-disposition`、`cache-control` |
-| 生命周期 | `pending-expire`：`p/` 下的对象 7 天后删除（生产环境的孤儿清理，见 [§ 孤儿对象](#孤儿对象)；贴纸所在的 `s/` 不受影响，生产环境的贴纸从不删除）；`dev-expire`：`dev/` 下的对象 30 天后删除（已覆盖开发环境的 `dev/p/`）；未完成的 multipart 上传 1 天后中止 |
-| 自定义域名 | `r2.chat.vuiki.com`（最低 TLS 1.2） |
-| S3 API 令牌 | Object Read & Write，只限这个桶；填入 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` |
+| 配置        | 值                                                                                                                                                                                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CORS        | `http://localhost:5173`、`https://chat.vuiki.com` 可以 `GET` / `PUT`；允许的请求头：`content-type`、`content-disposition`、`cache-control`                                                                                                                 |
+| 生命周期    | `pending-expire`：`p/` 下的对象 7 天后删除（生产环境的孤儿清理，见 [§ 孤儿对象](#孤儿对象)；贴纸所在的 `s/` 不受影响，生产环境的贴纸从不删除）；`dev-expire`：`dev/` 下的对象 30 天后删除（已覆盖开发环境的 `dev/p/`）；未完成的 multipart 上传 1 天后中止 |
+| 自定义域名  | `r2.chat.vuiki.com`（最低 TLS 1.2）                                                                                                                                                                                                                        |
+| S3 API 令牌 | Object Read & Write，只限这个桶；填入 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`                                                                                                                                                                          |
 
 - CORS 列表同时决定能不能**看到**图片：媒体 `<img>` 以 CORS 方式加载，不在列表里的 Origin（局域网 IP、`vite preview` 的其他端口、`*.workers.dev`）上传会失败，图片也显示不出来。换地址访问时先把它加进 CORS。
 - Worker 的 R2 绑定 `MEDIA` 用于删除对象（撤回、发送后删除待发对象、`DELETE /api/media`）。本地开发时这个绑定是模拟的，删除只作用于本地；预签名上传、发送与转发时的复制、复制前的 HEAD 都走 S3 接口，直达真实的桶。开发环境留下的对象由生命周期规则清理，`dev/s/` 下的贴纸 30 天后也会被删掉，之后在开发环境里显示为坏图（发送贴纸不检查对象是否存在）。
@@ -259,9 +267,9 @@ R2 里只有密文，见 [06 § 端到端加密](./06-auth-and-security.md#端�
 
 ## 免费额度影响
 
-| 资源 | 免费额度 | 消耗方式 |
-| --- | --- | --- |
-| R2 存储 | 10 GB-月 | 主要瓶颈。单个媒体上限 20MB；图片压缩到长边 2560，视频压缩到长边 1280、20MB 以内 |
-| R2 A 类操作 | 100 万/月 | 每个 PUT 与发送时的复制各计 1 次：一张图 4 次（大图 + 预览图，各上传、复制一次），一个视频 4 次（视频 + 封面），一个文件 2 次，一条语音 2 次，一张带图的链接预览卡片 2 次，从图片添加一张贴纸 2 次（发送贴纸 0 次）；转发每个对象 1 次（贴纸不复制）。只有待发对象不在时才多一次 HEAD（B 类） |
-| R2 B 类操作 | 1,000 万/月 | 只有 CDN 缓存未命中时才产生 |
-| R2 删除 | 免费 | 撤回与清理 |
+| 资源        | 免费额度    | 消耗方式                                                                                                                                                                                                                                                                                      |
+| ----------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R2 存储     | 10 GB-月    | 主要瓶颈。单个媒体上限 20MB；图片压缩到长边 2560，视频压缩到长边 1280、20MB 以内                                                                                                                                                                                                              |
+| R2 A 类操作 | 100 万/月   | 每个 PUT 与发送时的复制各计 1 次：一张图 4 次（大图 + 预览图，各上传、复制一次），一个视频 4 次（视频 + 封面），一个文件 2 次，一条语音 2 次，一张带图的链接预览卡片 2 次，从图片添加一张贴纸 2 次（发送贴纸 0 次）；转发每个对象 1 次（贴纸不复制）。只有待发对象不在时才多一次 HEAD（B 类） |
+| R2 B 类操作 | 1,000 万/月 | 只有 CDN 缓存未命中时才产生                                                                                                                                                                                                                                                                   |
+| R2 删除     | 免费        | 撤回与清理                                                                                                                                                                                                                                                                                    |

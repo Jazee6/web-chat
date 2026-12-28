@@ -230,7 +230,7 @@ export class Secrets {
     const state = await this.request('secrets.state', { chat_id: chatId })
     if (!state.leaves.some((l) => l.device_id === this.deviceId)) return false
     let welcome: { epoch: number; welcome?: string } | null = null
-    for (let after = 0; ; ) {
+    for (let after = 0; ;) {
       const { commits } = await this.request('secrets.commits', { chat_id: chatId, after })
       for (const c of commits) if (c.welcome) welcome = c
       if (commits.length < 100) break
@@ -377,7 +377,13 @@ export class Secrets {
     const m = await mls()
     const valid = this.filterKeyPackages(m, key_packages)
     const pair = this.pairOf(chatId)
-    const { state, welcome } = await m.create(chatId, pair, this.me, this.deviceId!, valid.map((k) => k.key_package))
+    const { state, welcome } = await m.create(
+      chatId,
+      pair,
+      this.me,
+      this.deviceId!,
+      valid.map((k) => k.key_package),
+    )
     await this.request('secrets.create', {
       chat_id: chatId,
       random_id: randomId,
@@ -452,7 +458,12 @@ export class Secrets {
   }
 
   /** 解开一条消息（或编辑）的密文，内容不合格的也算验证失败 */
-  private async decryptPayload(chatId: string, senderId: string, cipher: string, binding: Binding): Promise<SecretPayload | 'pending' | 'sealed' | null> {
+  private async decryptPayload(
+    chatId: string,
+    senderId: string,
+    cipher: string,
+    binding: Binding,
+  ): Promise<SecretPayload | 'pending' | 'sealed' | null> {
     const payload = await this.decrypt<unknown>(chatId, senderId, cipher, binding)
     if (payload === 'pending' || payload === 'sealed' || payload === null) return payload
     const parsed = v.safeParse(SecretPayloadSchema, payload)

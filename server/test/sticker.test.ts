@@ -5,7 +5,8 @@ import { connect, createUser, eventually, inUser, randomId, userWrites } from '.
 
 const PREFIX = 'test/'
 const THUMBHASH = 'YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw=='
-const pendingKey = (userId: string, name = 'sticker.webp') => `${PREFIX}p/${userId}/${crypto.randomUUID().replace(/-/g, '').slice(0, 22)}/${name}`
+const pendingKey = (userId: string, name = 'sticker.webp') =>
+  `${PREFIX}p/${userId}/${crypto.randomUUID().replace(/-/g, '').slice(0, 22)}/${name}`
 
 const stickerEvents = (updates: Update[]) => updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'sticker' ? [u.ev] : []))
 
@@ -53,10 +54,12 @@ describe('stickers.add', () => {
     const add = async () => {
       const key = pendingKey(a.id)
       await env.MEDIA.put(key, 'x')
-      expect(await ca.call('stickers.add', { from: 'upload', key, w: 512, h: 400, size: 1, thumbhash: THUMBHASH, random_id: rid })).toEqual({
-        ok: true,
-        r: null,
-      })
+      expect(await ca.call('stickers.add', { from: 'upload', key, w: 512, h: 400, size: 1, thumbhash: THUMBHASH, random_id: rid })).toEqual(
+        {
+          ok: true,
+          r: null,
+        },
+      )
       return key
     }
     const first = await add()
@@ -186,9 +189,9 @@ describe('messages.sendSticker', () => {
       media: [{ type: 'sticker', key, mime: 'image/gif', w: 512, h: 400, size: 1, thumbhash: THUMBHASH }],
     })
     await eventually(() =>
-      expect(
-        cb.updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'dialog' ? [u.ev.dialog.top_preview] : [])).at(-1),
-      ).toMatchObject({ kind: 'sticker' }),
+      expect(cb.updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'dialog' ? [u.ev.dialog.top_preview] : [])).at(-1)).toMatchObject({
+        kind: 'sticker',
+      }),
     )
 
     expect(await ca.call('messages.recall', { chat_id: chat, seq: 1 })).toEqual({ ok: true, r: null })

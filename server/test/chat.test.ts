@@ -15,12 +15,13 @@ function queueRetry(o: ChatDO, userId: string, events: unknown[], { createdAt = 
   o.sql.run('INSERT INTO fanout_outbox (user_id, events, created_at) VALUES (?, ?, ?)', userId, JSON.stringify(events), createdAt)
   o.sql.run(
     'INSERT INTO fanout_retry (user_id, attempts, next_at) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET next_at = excluded.next_at',
-    userId, attempts, nextAt,
+    userId,
+    attempts,
+    nextAt,
   )
 }
 
-const newMessages = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
+const newMessages = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
 
 describe('messages.send', () => {
   it('私聊发送：对方实时收到，稳态每条消息写入 4 行', async () => {
@@ -136,7 +137,10 @@ describe('同步', () => {
       r: { dialogs: [{ chat_id: chatId, top_seq: 3, chat_pts: 3, last_read_seq: 0, top_preview: { text: '3', sender_id: a.id } }] },
     })
     const userPts = user.ok ? user.r.pts : 0
-    expect(await cb.call('sync.user', { pts: userPts })).toEqual({ ok: true, r: { dialogs: [], relations: [], settings: null, calls: [], stickers: [], pts: userPts } })
+    expect(await cb.call('sync.user', { pts: userPts })).toEqual({
+      ok: true,
+      r: { dialogs: [], relations: [], settings: null, calls: [], stickers: [], pts: userPts },
+    })
 
     const diff = await cb.call('sync.chat', { chat_id: chatId, pts: 1, limit: 100 })
     expect(diff).toMatchObject({ ok: true, r: { too_long: false, pts: 3, messages: [{ seq: 2 }, { seq: 3 }] } })

@@ -221,7 +221,9 @@ describe('secret chats', () => {
 
   test('reactions still waiting for their epoch keep the ciphertext for another try', () => {
     store.tx(() => store.putMessages(SECRET, [cipher({ reactions: { u3: 'r1' } })]))
-    store.tx(() => store.putPlain(SECRET, 1, 1, { chat_id: SECRET, seq: 1, pts: 1, sender_id: 'u2', date: 0, kind: 'text', text: 'hi' }, 9, true))
+    store.tx(() =>
+      store.putPlain(SECRET, 1, 1, { chat_id: SECRET, seq: 1, pts: 1, sender_id: 'u2', date: 0, kind: 'text', text: 'hi' }, 9, true),
+    )
     expect(row()).toMatchObject({ kind: 'text', text: 'hi' })
     expect(store.cipherRows(10)).toEqual([expect.objectContaining({ retry: true, cipher: 'c1', reactions: { u3: 'r1' } })])
 
@@ -259,7 +261,12 @@ describe('secret chats', () => {
       store.upsertDialog(dialog({ chat_id: SECRET, kind: 'secret', title: null }))
     })
     expect(store.secretChatWith('u2')).toBe(SECRET)
-    expect(store.query(FORWARD_TARGETS_SQL, ['me']).map((r) => r.chat_id).toSorted(compare)).toEqual([CHAT, privateChatId('me', 'u2')].toSorted(compare))
+    expect(
+      store
+        .query(FORWARD_TARGETS_SQL, ['me'])
+        .map((r) => r.chat_id)
+        .toSorted(compare),
+    ).toEqual([CHAT, privateChatId('me', 'u2')].toSorted(compare))
   })
 })
 

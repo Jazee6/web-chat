@@ -28,15 +28,19 @@ describe('calls.ts: fetchIceServers 单元测试', () => {
     fetchSpy.mockResolvedValueOnce(
       Response.json({
         iceServers: [
-          { urls: ['stun:stun.cloudflare.com:3478', 'turn:turn.cloudflare.com:53?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp'] },
+          {
+            urls: [
+              'stun:stun.cloudflare.com:3478',
+              'turn:turn.cloudflare.com:53?transport=udp',
+              'turns:turn.cloudflare.com:443?transport=tcp',
+            ],
+          },
           { urls: 'turn:only53.example.com:53' },
         ],
       }),
     )
     const okServers = await fetchIceServers({ TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' })
-    expect(okServers).toEqual([
-      { urls: ['stun:stun.cloudflare.com:3478', 'turns:turn.cloudflare.com:443?transport=tcp'] },
-    ])
+    expect(okServers).toEqual([{ urls: ['stun:stun.cloudflare.com:3478', 'turns:turn.cloudflare.com:443?transport=tcp'] }])
 
     fetchSpy.mockResolvedValueOnce(new Response('bad gateway', { status: 502 }))
     expect(await fetchIceServers({ TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' })).toBeNull()
@@ -105,9 +109,10 @@ describe('P1-1 & P1-6: R2 1,000 键分片删除与文件保留名隔离', () => 
     expect(key.endsWith('/file-sticker.webp')).toBe(true)
 
     const ca = await connect(a.id)
-    expect(
-      await ca.call('stickers.add', { from: 'upload', key, w: 128, h: 128, size: 100, thumbhash: b64('t') }),
-    ).toEqual({ ok: false, e: 'bad_request' })
+    expect(await ca.call('stickers.add', { from: 'upload', key, w: 128, h: 128, size: 100, thumbhash: b64('t') })).toEqual({
+      ok: false,
+      e: 'bad_request',
+    })
   })
 })
 
@@ -132,7 +137,9 @@ describe('P1-2 & P1-3: 通话与群组通话状态机修复', () => {
     // b 仍断线：ChatDO 里仍应有 deadline，不会无限挂起
     const hasDeadline = await inChat(chatId, (o) => {
       const row = o.sql.one<{ value: string }>("SELECT value FROM info WHERE key = 'call'")
-      const state = row ? (JSON.parse(row.value) as { deadline: number | null; caller_lost_at: number | null; callee_lost_at: number | null }) : null
+      const state = row
+        ? (JSON.parse(row.value) as { deadline: number | null; caller_lost_at: number | null; callee_lost_at: number | null })
+        : null
       return state
     })
     expect(hasDeadline?.caller_lost_at).toBeNull()
@@ -147,7 +154,9 @@ describe('P1-2 & P1-3: 通话与群组通话状态机修复', () => {
     const cb = await connect(b.id)
     const chatId = newGroupChatId()
     expect((await ca.call('chats.create', { chat_id: chatId, random_id: randomId(), title: 'G', user_ids: [b.id] })).ok).toBe(true)
-    await eventually(() => expect(cb.updates.some((u) => u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId)).toBe(true))
+    await eventually(() =>
+      expect(cb.updates.some((u) => u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId)).toBe(true),
+    )
 
     let createdSessions = 0
     await inChat(chatId, (o) => {
@@ -170,7 +179,9 @@ describe('P1-2 & P1-3: 通话与群组通话状态机修复', () => {
 
     // a 先发布一路 mic，使 b 同时 publish + pull 时 pull 能找到远端轨
     const sdp = await pack('v=0 offer')
-    expect((await ca.call('group_calls.publish', { chat_id: chatId, call_id: callId, sdp, tracks: [{ mid: '0', slot: 'mic' }] })).ok).toBe(true)
+    expect((await ca.call('group_calls.publish', { chat_id: chatId, call_id: callId, sdp, tracks: [{ mid: '0', slot: 'mic' }] })).ok).toBe(
+      true,
+    )
     expect(createdSessions).toBe(1)
 
     // b 同时并发 publish 和 pull：只应为 b 创建 1 个 SFU session（总数 2，而非 3）
@@ -203,11 +214,25 @@ describe('P1-4, P1-9 & P2-1: 未读保护、静音/加密推送与零写入优�
     await a1.call('contacts.set', { user_id: b.id, alias: null })
 
     const chatId = newSecretChatId(a.id, b.id)
-    expect((await a1.call('secrets.create', { chat_id: chatId, random_id: randomId(), welcome: b64('w'), adds: [{ user_id: b.id, device_id: b1.deviceId }] })).ok).toBe(true)
-    await eventually(() => expect(b1.updates.some((u) => u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId)).toBe(true))
+    expect(
+      (
+        await a1.call('secrets.create', {
+          chat_id: chatId,
+          random_id: randomId(),
+          welcome: b64('w'),
+          adds: [{ user_id: b.id, device_id: b1.deviceId }],
+        })
+      ).ok,
+    ).toBe(true)
+    await eventually(() =>
+      expect(b1.updates.some((u) => u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId)).toBe(true),
+    )
 
     // 秘密聊天禁止设草稿
-    expect(await a1.call('dialogs.update', { chat_id: chatId, draft: { text: 'secret', reply_to: null } })).toEqual({ ok: false, e: 'bad_request' })
+    expect(await a1.call('dialogs.update', { chat_id: chatId, draft: { text: 'secret', reply_to: null } })).toEqual({
+      ok: false,
+      e: 'bad_request',
+    })
 
     // b 发一条消息，a 未读（此时 a 的 last_read_seq = 1, top_seq = 2）
     expect((await b1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('hi') })).ok).toBe(true)
@@ -236,7 +261,9 @@ describe('P1-4, P1-9 & P2-1: 未读保护、静音/加密推送与零写入优�
     ).toEqual({ ok: true, r: null })
 
     await eventually(() => {
-      const dlg = a1.updates.flatMap((u: Update) => (u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId ? [u.ev.dialog] : [])).at(-1)
+      const dlg = a1.updates
+        .flatMap((u: Update) => (u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId ? [u.ev.dialog] : []))
+        .at(-1)
       expect(dlg).toMatchObject({ top_seq: 3, last_read_seq: 1 })
     })
   })
@@ -247,8 +274,19 @@ describe('P1-4, P1-9 & P2-1: 未读保护、静音/加密推送与零写入优�
     expect(isPushService('https://user@fcm.googleapis.com/fcm/send/abc')).toBe(false)
     expect(isPushService('not-a-url')).toBe(false)
 
-    const editedCipher: Message = { chat_id: 's:a:b:' + 'x'.repeat(22), seq: 2, pts: 3, sender_id: 'b', date: 1000, kind: 'cipher', cipher: 'abc', edit_date: 2000 }
-    expect(pickPush([{ type: 'update_message', message: editedCipher }], { top_seq: 2, last_read_seq: 1, chat_pts: 3 }, 2, 'a', true)).toBeNull()
+    const editedCipher: Message = {
+      chat_id: 's:a:b:' + 'x'.repeat(22),
+      seq: 2,
+      pts: 3,
+      sender_id: 'b',
+      date: 1000,
+      kind: 'cipher',
+      cipher: 'abc',
+      edit_date: 2000,
+    }
+    expect(
+      pickPush([{ type: 'update_message', message: editedCipher }], { top_seq: 2, last_read_seq: 1, chat_pts: 3 }, 2, 'a', true),
+    ).toBeNull()
   })
 
   it('后台重连后断开最后一条 WS 不重复写 last_seen（0 行写入）', async () => {
@@ -288,7 +326,10 @@ describe('限流与重放、旧通话状态、并发通话标记', () => {
     })
     const replay = await ca.call('messages.send', { chat_id: chatId, random_id: rid, text: 'hi' })
     expect(replay).toEqual(sent)
-    expect(await ca.call('messages.send', { chat_id: chatId, random_id: randomId(), text: 'again' })).toEqual({ ok: false, e: 'rate_limited' })
+    expect(await ca.call('messages.send', { chat_id: chatId, random_id: randomId(), text: 'again' })).toEqual({
+      ok: false,
+      e: 'rate_limited',
+    })
   })
 
   it('部署前的通话状态只有 lost_at：另一方随后断线时保留原来的断线时间，截止时间不后移', async () => {

@@ -64,7 +64,15 @@ const en: Copy = {
     'Web Chat is an open-source, Telegram-style chat app that runs entirely on Cloudflare Workers, Durable Objects, D1 and R2: groups, end-to-end encrypted secret chats, voice and video calls, media and offline-first sync. Deploy your own on the free plan.',
   ogTitle: 'Web Chat · Your own chat app on the Cloudflare free plan',
   ogImageAlt: 'Web Chat: a group chat with replies, reactions, a voice message and a link preview',
-  nav: { skip: 'Skip to content', features: 'Features', architecture: 'Architecture', deploy: 'Deploy', faq: 'FAQ', signIn: 'Open Web Chat', switchLang: '中文' },
+  nav: {
+    skip: 'Skip to content',
+    features: 'Features',
+    architecture: 'Architecture',
+    deploy: 'Deploy',
+    faq: 'FAQ',
+    signIn: 'Open Web Chat',
+    switchLang: '中文',
+  },
   hero: {
     eyebrow: 'Open source · Apache-2.0',
     title: 'Your own Telegram-style chat, on the Cloudflare free plan',
@@ -232,7 +240,15 @@ const zh: Copy = {
     'Web Chat 是一个开源的类 Telegram 聊天应用，完全运行在 Cloudflare Workers、Durable Objects、D1 与 R2 上：群组、端到端加密的秘密聊天、语音与视频通话、媒体和离线优先的同步。用免费套餐就能部署你自己的。',
   ogTitle: 'Web Chat · 用 Cloudflare 免费套餐部署你自己的聊天应用',
   ogImageAlt: 'Web Chat：一个带回复、回应、语音消息和链接预览的群组会话',
-  nav: { skip: '跳到正文', features: '功能', architecture: '架构', deploy: '部署', faq: '常见问题', signIn: '打开 Web Chat', switchLang: 'English' },
+  nav: {
+    skip: '跳到正文',
+    features: '功能',
+    architecture: '架构',
+    deploy: '部署',
+    faq: '常见问题',
+    signIn: '打开 Web Chat',
+    switchLang: 'English',
+  },
   hero: {
     eyebrow: '开源 · Apache-2.0',
     title: '你自己的类 Telegram 聊天，跑在 Cloudflare 免费套餐上',

@@ -22,9 +22,7 @@ describe('联系人', () => {
 
     expect(await ca.call('contacts.set', { user_id: b.id, alias: null })).toEqual({ ok: true, r: null })
     expect((await userWrites(a.id)) - before).toBe(1)
-    await eventually(() =>
-      expect(relations(laptop.updates).at(-1)).toEqual({ user_id: b.id, contact: true, alias: null, blocked: false }),
-    )
+    await eventually(() => expect(relations(laptop.updates).at(-1)).toEqual({ user_id: b.id, contact: true, alias: null, blocked: false }))
 
     await ca.call('contacts.set', { user_id: b.id, alias: '  Bob  ' })
     expect((await userWrites(a.id)) - before).toBe(2)
@@ -147,9 +145,7 @@ describe('拉黑', () => {
     expect(seen.ok && seen.r.peers).toEqual([{ user_id: a.id, presence: { status: 'online' } }])
 
     await ca.call('users.block', { user_id: b.id })
-    await eventually(() =>
-      expect(cb.events.at(-1)).toEqual({ type: 'presence', user_id: a.id, presence: { status: 'long' } }),
-    )
+    await eventually(() => expect(cb.events.at(-1)).toEqual({ type: 'presence', user_id: a.id, presence: { status: 'long' } }))
     const r = await cb.call('presence.update', { visible: true, viewing: [chatId] })
     expect(r.ok && r.r.peers).toEqual([{ user_id: a.id, presence: { status: 'long' } }])
 

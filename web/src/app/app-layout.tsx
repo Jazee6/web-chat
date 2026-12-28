@@ -121,7 +121,9 @@ function StorageFailed() {
         <EmptyMedia variant="icon">
           <DatabaseIcon />
         </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={1}>Couldn’t open your chats</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={1}>
+          Couldn’t open your chats
+        </EmptyTitle>
         <EmptyDescription>
           This browser can’t store chats on this device. It may not be supported, be out of space, or be in private mode.
         </EmptyDescription>
@@ -142,7 +144,9 @@ function Offline() {
         <EmptyMedia variant="icon">
           <WifiOffIcon />
         </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={1}>You’re offline</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={1}>
+          You’re offline
+        </EmptyTitle>
         <EmptyDescription>Connect to the internet to sign in.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

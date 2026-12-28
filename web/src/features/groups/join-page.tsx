@@ -64,7 +64,9 @@ export function JoinPage({ code }: { code: string }) {
             <EmptyMedia variant="icon">
               <WifiOffIcon />
             </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={2}>You’re offline</EmptyTitle>
+            <EmptyTitle role="heading" aria-level={2}>
+              You’re offline
+            </EmptyTitle>
             <EmptyDescription>Connect to the internet to open this invite.</EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -116,7 +118,11 @@ function Preview({ code, preview }: { code: string; preview: InvitePreview }) {
       await navigate({ to: '/c/$chatId', params: { chatId: preview.chat_id }, replace: true })
     } catch (e) {
       const problem = e instanceof OpFailure ? PROBLEMS[e.code] : undefined
-      toast.add({ type: 'error', title: problem?.title ?? "Couldn't join the group", description: problem?.description ?? opErrorMessage(e, 'Try again.') })
+      toast.add({
+        type: 'error',
+        title: problem?.title ?? "Couldn't join the group",
+        description: problem?.description ?? opErrorMessage(e, 'Try again.'),
+      })
       setPending(false)
     }
   }
@@ -127,7 +133,9 @@ function Preview({ code, preview }: { code: string; preview: InvitePreview }) {
         <EmptyMedia>
           <UserAvatar name={preview.title} image={null} size="lg" />
         </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>{preview.title}</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={2}>
+          {preview.title}
+        </EmptyTitle>
         <EmptyDescription>
           {preview.member_count === 1 ? '1 member' : `${preview.member_count} members`}
           {full && ' · This group is full'}
@@ -151,7 +159,9 @@ function Problem({ code, message, onRetry }: { code: string; message: string; on
         <EmptyMedia variant="icon">
           <LinkIcon />
         </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>{problem?.title ?? 'Couldn’t open this invite'}</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={2}>
+          {problem?.title ?? 'Couldn’t open this invite'}
+        </EmptyTitle>
         <EmptyDescription>{problem?.description ?? message}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>

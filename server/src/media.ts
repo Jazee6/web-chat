@@ -180,9 +180,7 @@ const copyTarget = (prefix: string, userId: string, key: string, base: string) =
  * 贴纸被所有发过它的消息共用，不算在内（ADR-0012）
  */
 export function mediaKeys(media: Media[]): string[] {
-  return media.flatMap((m) =>
-    m.type === 'photo' || m.type === 'video' ? [m.key, m.preview_key] : m.type === 'sticker' ? [] : [m.key],
-  )
+  return media.flatMap((m) => (m.type === 'photo' || m.type === 'video' ? [m.key, m.preview_key] : m.type === 'sticker' ? [] : [m.key]))
 }
 
 /** 链接预览卡片的图片键；没有图为 [] */

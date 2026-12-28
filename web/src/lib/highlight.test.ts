@@ -1,8 +1,7 @@
 import { expect, test } from 'vitest'
 import { highlight } from './highlight'
 
-const render = (segments: ReturnType<typeof highlight>) =>
-  segments.map((s) => (s.match ? `[${s.text}]` : s.text)).join('')
+const render = (segments: ReturnType<typeof highlight>) => segments.map((s) => (s.match ? `[${s.text}]` : s.text)).join('')
 
 test('marks every term case-insensitively', () => {
   expect(render(highlight('Hello world, hello', ['hello']))).toBe('[Hello] world, [hello]')

@@ -17,8 +17,8 @@ export function LoginPage({ error }: { error: string | undefined }) {
           <CircleAlertIcon />
           <AlertTitle>Couldn’t sign you in</AlertTitle>
           <AlertDescription>
-            {error ? `The sign-in service returned: ${error}.` : 'Something went wrong while signing in.'} Try again, or
-            contact your administrator if this keeps happening.
+            {error ? `The sign-in service returned: ${error}.` : 'Something went wrong while signing in.'} Try again, or contact your
+            administrator if this keeps happening.
           </AlertDescription>
         </Alert>
         <Button

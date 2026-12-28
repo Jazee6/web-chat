@@ -145,8 +145,8 @@ function MoreMenu() {
           <AlertDialogHeader>
             <AlertDialogTitle>Sign out?</AlertDialogTitle>
             <AlertDialogDescription>
-              {unsent === 1 ? '1 message hasn’t been sent yet.' : `${unsent} messages haven’t been sent yet.`} Signing out
-              removes this device’s copy of your chats, and unsent messages will be lost.
+              {unsent === 1 ? '1 message hasn’t been sent yet.' : `${unsent} messages haven’t been sent yet.`} Signing out removes this
+              device’s copy of your chats, and unsent messages will be lost.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

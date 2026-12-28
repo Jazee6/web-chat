@@ -66,13 +66,13 @@ bun run deploy                                  # 执行 D1 迁移、构建并�
 
 在身份提供方登记一个客户端：
 
-| 项 | 值 |
-| --- | --- |
-| 回调地址 | `https://<应用域名>/api/auth/callback/idp` |
-| 登出后跳回 | `https://<应用域名>/` |
+| 项                       | 值                                               |
+| ------------------------ | ------------------------------------------------ |
+| 回调地址                 | `https://<应用域名>/api/auth/callback/idp`       |
+| 登出后跳回               | `https://<应用域名>/`                            |
 | 后端通道登出地址（可选） | `https://<应用域名>/api/auth/backchannel-logout` |
-| 客户端认证方式 | `client_secret_basic` |
-| Scope | `openid profile email`（开启 PKCE） |
+| 客户端认证方式           | `client_secret_basic`                            |
+| Scope                    | `openid profile email`（开启 PKCE）              |
 
 #### 2. R2
 
@@ -114,25 +114,25 @@ bunx wrangler secret put SFU_KEY_API_TOKEN
 
 ### 环境变量列表
 
-| 名称 | 类型 | 描述 | 必填 |
-| --- | --- | --- | --- |
-| BETTER_AUTH_URL | var | 应用对外的地址 | ✅ |
-| OAUTH_DISCOVERY_URL | var | 身份提供方的 `/.well-known/openid-configuration` | ✅ |
-| OAUTH_CLIENT_ID | var | 在身份提供方登记的客户端 ID | ✅ |
-| R2_ACCOUNT_ID | var | Cloudflare 账户 ID（用于 R2 的 S3 端点） | ✅ |
-| R2_BUCKET | var | 媒体桶名称，与 `r2_buckets` 一致 | ✅ |
-| MEDIA_ORIGIN | var | 媒体桶的自定义域名，构建时读取 | ✅ |
-| MEDIA_KEY_PREFIX | var | 对象键前缀：生产环境为空，开发环境为 `dev/` | |
-| VAPID_PUBLIC_KEY | var | Web Push 公钥，构建时读取 | 使用推送时 |
-| BETTER_AUTH_SECRET | secret | cookie 签名密钥，至少 32 字节随机值 | ✅ |
-| OAUTH_CLIENT_SECRET | secret | 客户端密钥 | ✅ |
-| R2_ACCESS_KEY_ID | secret | R2 API 令牌的 Access Key ID | ✅ |
-| R2_SECRET_ACCESS_KEY | secret | R2 API 令牌的 Secret | ✅ |
-| VAPID_PRIVATE_KEY | secret | Web Push 私钥（base64url，32 字节） | 使用推送时 |
-| TURN_KEY_ID | secret | Realtime TURN key 的 ID | 使用通话时 |
-| TURN_KEY_API_TOKEN | secret | Realtime TURN key 的 API 令牌 | 使用通话时 |
-| SFU_KEY_ID | secret | Realtime SFU App 的 ID | 使用群组通话时 |
-| SFU_KEY_API_TOKEN | secret | Realtime SFU App 的 Secret | 使用群组通话时 |
+| 名称                 | 类型   | 描述                                             | 必填           |
+| -------------------- | ------ | ------------------------------------------------ | -------------- |
+| BETTER_AUTH_URL      | var    | 应用对外的地址                                   | ✅             |
+| OAUTH_DISCOVERY_URL  | var    | 身份提供方的 `/.well-known/openid-configuration` | ✅             |
+| OAUTH_CLIENT_ID      | var    | 在身份提供方登记的客户端 ID                      | ✅             |
+| R2_ACCOUNT_ID        | var    | Cloudflare 账户 ID（用于 R2 的 S3 端点）         | ✅             |
+| R2_BUCKET            | var    | 媒体桶名称，与 `r2_buckets` 一致                 | ✅             |
+| MEDIA_ORIGIN         | var    | 媒体桶的自定义域名，构建时读取                   | ✅             |
+| MEDIA_KEY_PREFIX     | var    | 对象键前缀：生产环境为空，开发环境为 `dev/`      |                |
+| VAPID_PUBLIC_KEY     | var    | Web Push 公钥，构建时读取                        | 使用推送时     |
+| BETTER_AUTH_SECRET   | secret | cookie 签名密钥，至少 32 字节随机值              | ✅             |
+| OAUTH_CLIENT_SECRET  | secret | 客户端密钥                                       | ✅             |
+| R2_ACCESS_KEY_ID     | secret | R2 API 令牌的 Access Key ID                      | ✅             |
+| R2_SECRET_ACCESS_KEY | secret | R2 API 令牌的 Secret                             | ✅             |
+| VAPID_PRIVATE_KEY    | secret | Web Push 私钥（base64url，32 字节）              | 使用推送时     |
+| TURN_KEY_ID          | secret | Realtime TURN key 的 ID                          | 使用通话时     |
+| TURN_KEY_API_TOKEN   | secret | Realtime TURN key 的 API 令牌                    | 使用通话时     |
+| SFU_KEY_ID           | secret | Realtime SFU App 的 ID                           | 使用群组通话时 |
+| SFU_KEY_API_TOKEN    | secret | Realtime SFU App 的 Secret                       | 使用群组通话时 |
 
 #### TURN_KEY_ID / SFU_KEY_ID
 

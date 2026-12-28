@@ -19,8 +19,7 @@ import { chatWrites, connect, createUser, eventually, inUser, login, randomId, s
 const origin = 'http://localhost:5173'
 const PREFIX = 'test/'
 
-const newMessages = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
+const newMessages = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
 
 /** 与服务端 newKey 格式一致的待发键 */
 const key = (userId: string, name = 'photo.webp') => `${PREFIX}p/${userId}/${'A'.repeat(21)}${Math.floor(Math.random() * 10)}/${name}`
@@ -112,7 +111,9 @@ describe('messages.sendMedia', () => {
 
     const before = { chat: await chatWrites(chatId), a: await userWrites(a.id), b: await userWrites(b.id) }
     const v = video(a.id)
-    expect(await ca.call('messages.sendMedia', { chat_id: chatId, random_id: randomId(), media: await stored([v]) })).toMatchObject({ ok: true })
+    expect(await ca.call('messages.sendMedia', { chat_id: chatId, random_id: randomId(), media: await stored([v]) })).toMatchObject({
+      ok: true,
+    })
     await eventually(() => expect(newMessages(cb.updates)).toHaveLength(2))
     expect(newMessages(cb.updates)[1]).toMatchObject({ kind: 'media', media: sentMedia([v]) })
     expect(cb.updates.at(-1)).toMatchObject({
@@ -129,7 +130,10 @@ describe('messages.sendMedia', () => {
     expect(newMessages(cb.updates)[2]).toMatchObject({ kind: 'media', media: sentMedia(mixed) })
     // 混排时不给时长
     await eventually(() =>
-      expect(cb.updates.at(-1)).toMatchObject({ k: 'user', ev: { dialog: { top_seq: 3, top_preview: { kind: 'album', count: 3, videos: 1 } } } }),
+      expect(cb.updates.at(-1)).toMatchObject({
+        k: 'user',
+        ev: { dialog: { top_seq: 3, top_preview: { kind: 'album', count: 3, videos: 1 } } },
+      }),
     )
     expect(cb.updates.at(-1)).not.toHaveProperty('ev.dialog.top_preview.duration')
   })
@@ -155,7 +159,9 @@ describe('messages.sendMedia', () => {
     const { a, chatId } = await pair()
     const ca = await connect(a.id)
     const f = file(a.id)
-    expect(await ca.call('messages.sendMedia', { chat_id: chatId, random_id: randomId(), media: await stored([f]) })).toMatchObject({ ok: true })
+    expect(await ca.call('messages.sendMedia', { chat_id: chatId, random_id: randomId(), media: await stored([f]) })).toMatchObject({
+      ok: true,
+    })
     await eventually(() =>
       expect(ca.updates.at(-1)).toMatchObject({ k: 'user', ev: { dialog: { top_preview: { kind: 'file', name: '报告.pdf' } } } }),
     )
@@ -333,7 +339,10 @@ describe('发送时复制待发对象', () => {
         return copy(src, dst)
       }
     })
-    expect(await ca.call('messages.sendMedia', { chat_id: chatId, random_id: randomId(), media: [p] })).toEqual({ ok: false, e: 'internal' })
+    expect(await ca.call('messages.sendMedia', { chat_id: chatId, random_id: randomId(), media: [p] })).toEqual({
+      ok: false,
+      e: 'internal',
+    })
     await eventually(async () => expect(await exists(sentKey(p.key))).toBe(false))
     expect(await exists(p.key)).toBe(true)
     expect(await exists(p.preview_key)).toBe(true)
@@ -505,7 +514,9 @@ describe('/api/media', () => {
     expect(v!.main.headers['content-disposition']).toBeUndefined()
     expect(new URL(v!.main.url).searchParams.get('X-Amz-SignedHeaders')).toBe('cache-control;content-length;content-type;host')
     const h = { Origin: origin, Cookie: cookie }
-    expect((await upload({ media: [{ type: 'video', size: 20 * 1024 * 1024 + 1, preview_mime: 'image/webp', preview_size: 1 }] }, h)).status).toBe(400)
+    expect(
+      (await upload({ media: [{ type: 'video', size: 20 * 1024 * 1024 + 1, preview_mime: 'image/webp', preview_size: 1 }] }, h)).status,
+    ).toBe(400)
     expect((await upload({ media: [{ type: 'video', size: 1, preview_mime: 'image/gif', preview_size: 1 }] }, h)).status).toBe(400)
   })
 
@@ -513,7 +524,15 @@ describe('/api/media', () => {
     const me = await createUser()
     const { cookie } = await login(me.id)
     const h = { Origin: origin, Cookie: cookie }
-    const res = await upload({ media: [{ type: 'sealed', size: 1028, preview_size: 128 }, { type: 'sealed', size: 29 }] }, h)
+    const res = await upload(
+      {
+        media: [
+          { type: 'sealed', size: 1028, preview_size: 128 },
+          { type: 'sealed', size: 29 },
+        ],
+      },
+      h,
+    )
     expect(res.status).toBe(200)
     const [album, file] = (await res.json<UploadResponse>()).media
     expect(ownsKey(album!.main.key, PREFIX, me.id, 'p')).toBe(true)
@@ -545,8 +564,7 @@ describe('/api/media', () => {
     const f = { type: 'file', name: 'a.bin', mime: 'application/octet-stream', size: 1 }
     expect((await upload({ media: [{ ...f, size: 20 * 1024 * 1024 + 1 }] }, h)).status).toBe(400)
     expect(
-      (await upload({ media: [{ type: 'photo', mime: 'image/png', size: 1, preview_mime: 'image/webp', preview_size: 1 }] }, h))
-        .status,
+      (await upload({ media: [{ type: 'photo', mime: 'image/png', size: 1, preview_mime: 'image/webp', preview_size: 1 }] }, h)).status,
     ).toBe(400)
     expect((await upload({ media: Array.from({ length: 11 }, () => f) }, h)).status).toBe(400)
   })

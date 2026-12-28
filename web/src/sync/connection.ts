@@ -24,9 +24,7 @@ const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 2
 /** 握手多久没完成就放弃重来：网络黑洞时浏览器自己的超时很长，期间一直停在 connecting，online 事件也不会重试 */
 const HANDSHAKE_TIMEOUT_MS = 15_000
 
-export type RpcResult<M extends Method> =
-  | { ok: true; r: MethodResults[M] }
-  | { ok: false; e: ErrorCode; user_ids?: string[] }
+export type RpcResult<M extends Method> = { ok: true; r: MethodResults[M] } | { ok: false; e: ErrorCode; user_ids?: string[] }
 
 /** 请求没有发出或连接在响应前断开 */
 export class OfflineError extends Error {

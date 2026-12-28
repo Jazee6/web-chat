@@ -61,11 +61,14 @@ async function pack(text: string): Promise<string> {
   return btoa(String.fromCharCode(...new Uint8Array(await new Response(stream).arrayBuffer())))
 }
 
-const groupEvents = (c: Client) => c.events.flatMap((e) => (e.type === 'group_call' ? [e] : [])) as Extract<Transient, { type: 'group_call' }>[]
+const groupEvents = (c: Client) =>
+  c.events.flatMap((e) => (e.type === 'group_call' ? [e] : [])) as Extract<Transient, { type: 'group_call' }>[]
 const lastGroupCall = (c: Client) => groupEvents(c).at(-1)
 const serviceMessages = (updates: Update[], chatId: string): Message[] =>
   updates.flatMap((u) =>
-    u.k === 'chat' && u.chat_id === chatId && u.ev.message.kind === 'service' && u.ev.message.action.type === 'group_call' ? [u.ev.message] : [],
+    u.k === 'chat' && u.chat_id === chatId && u.ev.message.kind === 'service' && u.ev.message.action.type === 'group_call'
+      ? [u.ev.message]
+      : [],
   )
 const callMeta = (userId: string) =>
   inUser(userId, (o) => o.sql.one<{ value: string }>("SELECT value FROM meta WHERE key = 'call'")?.value ?? null)
@@ -79,7 +82,9 @@ async function group() {
   const ca = await connect(a.id)
   const cb = await connect(b.id)
   const cc = await connect(c.id)
-  expect(await ca.call('chats.create', { chat_id: chatId, random_id: randomId(), title: 'Team', user_ids: [b.id, c.id] })).toMatchObject({ ok: true })
+  expect(await ca.call('chats.create', { chat_id: chatId, random_id: randomId(), title: 'Team', user_ids: [b.id, c.id] })).toMatchObject({
+    ok: true,
+  })
   const sfu = new FakeSfu()
   await inChat(chatId, (o) => {
     o.sfu = sfu as never
@@ -93,7 +98,10 @@ async function inCall() {
   const callId = randomToken()
   const started = await g.ca.call('group_calls.join', { chat_id: g.chatId, call_id: callId })
   expect(started).toMatchObject({ ok: true })
-  expect(await g.cb.call('group_calls.join', { chat_id: g.chatId, call_id: randomToken() })).toMatchObject({ ok: true, r: { call: { call_id: callId } } })
+  expect(await g.cb.call('group_calls.join', { chat_id: g.chatId, call_id: randomToken() })).toMatchObject({
+    ok: true,
+    r: { call: { call_id: callId } },
+  })
   await eventually(() => expect(lastGroupCall(g.ca)?.call?.participants).toHaveLength(2))
   return { ...g, callId }
 }
@@ -106,7 +114,10 @@ describe('群组通话', () => {
     const res = await ca.call('group_calls.join', { chat_id: chatId, call_id: callId })
     expect(res).toMatchObject({
       ok: true,
-      r: { call: { call_id: callId, started_by: a.id, participants: [{ user_id: a.id, muted: false, tracks: {} }] }, ice_servers: STUN_ONLY },
+      r: {
+        call: { call_id: callId, started_by: a.id, participants: [{ user_id: a.id, muted: false, tracks: {} }] },
+        ice_servers: STUN_ONLY,
+      },
     })
     expect(lastGroupCall(ca)).toMatchObject({ call: { call_id: callId }, mine: true })
     await eventually(() => expect(serviceMessages(cc.updates, chatId)).toHaveLength(1))
@@ -145,7 +156,12 @@ describe('群组通话', () => {
     await cc.call('presence.update', { visible: true, viewing: [chatId] })
     const seen = groupEvents(cc).length
     const before = await chatWrites(chatId)
-    const res = await ca.call('group_calls.publish', { chat_id: chatId, call_id: callId, sdp: await pack('v=0 offer'), tracks: [{ mid: '0', slot: 'mic' }] })
+    const res = await ca.call('group_calls.publish', {
+      chat_id: chatId,
+      call_id: callId,
+      sdp: await pack('v=0 offer'),
+      tracks: [{ mid: '0', slot: 'mic' }],
+    })
     expect(res).toEqual({ ok: true, r: { sdp: 'answer:v=0 offer' } })
     expect(sfu.ops('new')).toHaveLength(1)
     expect((await chatWrites(chatId)) - before).toBe(1)
@@ -202,10 +218,19 @@ describe('群组通话', () => {
     // b 第一次拉取时建 session：1 行
     expect((await chatWrites(chatId)) - before).toBe(1)
 
-    expect(await cb.call('group_calls.answer', { chat_id: chatId, call_id: callId, sdp: await pack('answer') })).toEqual({ ok: true, r: null })
+    expect(await cb.call('group_calls.answer', { chat_id: chatId, call_id: callId, sdp: await pack('answer') })).toEqual({
+      ok: true,
+      r: null,
+    })
     expect(sfu.ops('renegotiate')[0]).toMatchObject({ session: 's2', args: 'answer' })
-    expect(await cb.call('group_calls.layer', { chat_id: chatId, call_id: callId, mid: '1', user_id: a.id, rid: 'f' })).toEqual({ ok: true, r: null })
-    expect(sfu.ops('layer')[0]).toMatchObject({ session: 's2', args: { mid: '1', remote: { session: 's1', name: names.camera }, rid: 'f' } })
+    expect(await cb.call('group_calls.layer', { chat_id: chatId, call_id: callId, mid: '1', user_id: a.id, rid: 'f' })).toEqual({
+      ok: true,
+      r: null,
+    })
+    expect(sfu.ops('layer')[0]).toMatchObject({
+      session: 's2',
+      args: { mid: '1', remote: { session: 's1', name: names.camera }, rid: 'f' },
+    })
     // 之后的拉取与换层都不写库
     expect((await chatWrites(chatId)) - before).toBe(1)
   })
@@ -213,18 +238,30 @@ describe('群组通话', () => {
   it('停止发布：按 slot 换成 mid 交给 SFU，参与者看到摄像头没了', async () => {
     const { a, chatId, callId, ca, cb, sfu } = await inCall()
     await ca.call('group_calls.publish', { chat_id: chatId, call_id: callId, sdp: await pack('o1'), tracks: [{ mid: '0', slot: 'mic' }] })
-    await ca.call('group_calls.publish', { chat_id: chatId, call_id: callId, sdp: await pack('o2'), tracks: [{ mid: '1', slot: 'camera' }] })
+    await ca.call('group_calls.publish', {
+      chat_id: chatId,
+      call_id: callId,
+      sdp: await pack('o2'),
+      tracks: [{ mid: '1', slot: 'camera' }],
+    })
     await eventually(() => expect(lastGroupCall(cb)?.call?.participants.find((p) => p.user_id === a.id)?.tracks.camera).toBeDefined())
     const res = await ca.call('group_calls.unpublish', { chat_id: chatId, call_id: callId, sdp: await pack('o3'), slots: ['camera'] })
     expect(res).toEqual({ ok: true, r: { sdp: 'closed' } })
     expect(sfu.ops('unpublish')[0]).toMatchObject({ session: 's1', args: { sdp: 'o3', mids: ['1'] } })
-    await eventually(() => expect(Object.keys(lastGroupCall(cb)!.call!.participants.find((p) => p.user_id === a.id)!.tracks)).toEqual(['mic']))
+    await eventually(() =>
+      expect(Object.keys(lastGroupCall(cb)!.call!.participants.find((p) => p.user_id === a.id)!.tracks)).toEqual(['mic']),
+    )
   })
 
   it('只有通话所在的设备能操作 SFU', async () => {
     const { a, chatId, callId } = await inCall()
     const phone = await connect(a.id)
-    const res = await phone.call('group_calls.publish', { chat_id: chatId, call_id: callId, sdp: await pack('x'), tracks: [{ mid: '0', slot: 'mic' }] })
+    const res = await phone.call('group_calls.publish', {
+      chat_id: chatId,
+      call_id: callId,
+      sdp: await pack('x'),
+      tracks: [{ mid: '0', slot: 'mic' }],
+    })
     expect(res).toEqual({ ok: false, e: 'call_ended' })
   })
 
@@ -248,9 +285,12 @@ describe('群组通话', () => {
     await ca.call('group_calls.leave', { chat_id: chatId, call_id: callId })
     await eventually(() => expect(lastGroupCall(ca)?.call).toBeNull())
 
-    const ended = (u: Update[]) => serviceMessages(u, chatId).filter((m) => m.kind === 'service' && m.action.type === 'group_call' && m.action.duration !== undefined)
+    const ended = (u: Update[]) =>
+      serviceMessages(u, chatId).filter((m) => m.kind === 'service' && m.action.type === 'group_call' && m.action.duration !== undefined)
     await eventually(() => expect(ended(cc.updates)).toHaveLength(1))
-    expect(ended(cc.updates)[0]).toMatchObject({ action: { type: 'group_call', call_id: callId, duration: expect.any(Number), joined: [a.id, b.id] } })
+    expect(ended(cc.updates)[0]).toMatchObject({
+      action: { type: 'group_call', call_id: callId, duration: expect.any(Number), joined: [a.id, b.id] },
+    })
     expect(ended(cc.updates)[0]).not.toHaveProperty('edit_date')
 
     const logOf = (updates: Update[]) => updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'call' ? [u.ev.call] : []))
@@ -297,12 +337,24 @@ describe('群组通话', () => {
       await g.ca.call('group_calls.join', { chat_id: g.chatId, call_id: callId })
       return { ...g, callId }
     })
-    const lostAt = () => inChat(chatId, (o) => (JSON.parse(o.sql.one<{ value: string }>("SELECT value FROM info WHERE key = 'group_call'")!.value) as { participants: Record<string, { lost_at: number | null }> }).participants[a.id]?.lost_at)
+    const lostAt = () =>
+      inChat(
+        chatId,
+        (o) =>
+          (
+            JSON.parse(o.sql.one<{ value: string }>("SELECT value FROM info WHERE key = 'group_call'")!.value) as {
+              participants: Record<string, { lost_at: number | null }>
+            }
+          ).participants[a.id]?.lost_at,
+      )
     ca.close()
     await eventually(async () => expect(await lostAt()).not.toBeNull())
 
     const back = await connect(a.id, ca.deviceId)
-    expect(await back.call('calls.current', {})).toMatchObject({ ok: true, r: { call: null, group_call: { call_id: callId }, ice_servers: STUN_ONLY } })
+    expect(await back.call('calls.current', {})).toMatchObject({
+      ok: true,
+      r: { call: null, group_call: { call_id: callId }, ice_servers: STUN_ONLY },
+    })
     expect(await lostAt()).toBeNull()
 
     back.close()
@@ -313,7 +365,10 @@ describe('群组通话', () => {
       await state.storage.setAlarm(Date.now() + 60_000)
     })
     expect(await runDurableObjectAlarm(env.CHAT.getByName(chatId))).toBe(true)
-    const ended = () => serviceMessages(cb.updates, chatId).filter((m) => m.kind === 'service' && m.action.type === 'group_call' && m.action.duration !== undefined)
+    const ended = () =>
+      serviceMessages(cb.updates, chatId).filter(
+        (m) => m.kind === 'service' && m.action.type === 'group_call' && m.action.duration !== undefined,
+      )
     await eventually(() => expect(ended()).toHaveLength(1))
   })
 

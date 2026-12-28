@@ -41,7 +41,11 @@ async function signIn(user: { id: string }, sub: string, sid: string) {
 }
 
 const sessionIds = async (userId: string) =>
-  (await env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?').bind(userId, new Date().toISOString()).all<{ id: string }>()).results.map((r) => r.id)
+  (
+    await env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?')
+      .bind(userId, new Date().toISOString())
+      .all<{ id: string }>()
+  ).results.map((r) => r.id)
 
 /** 设备的 session 失效后来问原因 */
 const endedByIdp = async (deviceId: string) =>
@@ -62,7 +66,10 @@ describe('IdP 通知退出', () => {
     const code = JSON.stringify({ nonce: authorize.get('nonce') ?? undefined, sub, sid, email: `${sub}@example.com` })
     const callback = new URL(`${origin}/api/auth/callback/idp`)
     callback.search = new URLSearchParams({ code, state: authorize.get('state')! }).toString()
-    const cookie = started.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+    const cookie = started.headers
+      .getSetCookie()
+      .map((c) => c.split(';')[0])
+      .join('; ')
     const finished = await SELF.fetch(callback, { headers: { Cookie: cookie }, redirect: 'manual' })
     expect(finished.headers.get('Location')).toBe('/')
 

@@ -9,10 +9,12 @@ export function repairSdp(sdp: string): string {
   const repaired = sections.map((section) => {
     const lines = section.split('\r\n')
     const rtpmap = new Map(lines.flatMap((l) => (l.startsWith('a=rtpmap:') ? [[l.slice(9).split(' ')[0]!, l] as const] : [])))
-    const apt = new Map(lines.flatMap((l) => {
-      const m = /^a=fmtp:(\d+) apt=(\d+)/.exec(l)
-      return m ? [[m[1]!, m[2]!] as const] : []
-    }))
+    const apt = new Map(
+      lines.flatMap((l) => {
+        const m = /^a=fmtp:(\d+) apt=(\d+)/.exec(l)
+        return m ? [[m[1]!, m[2]!] as const] : []
+      }),
+    )
     const orphans = new Set([...rtpmap].filter(([pt, l]) => / rtx\//i.test(l) && !rtpmap.has(apt.get(pt) ?? '')).map(([pt]) => pt))
     if (orphans.size === 0) return section
     const [mline, ...rest] = lines

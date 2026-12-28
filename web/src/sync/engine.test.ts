@@ -109,7 +109,15 @@ describe('同步与去重', () => {
 })
 
 describe('评审修复', () => {
-  const msg = (seq: number, pts: number) => ({ chat_id: chatId, seq, pts, sender_id: 'peer', date: 1, kind: 'text' as const, text: String(seq) })
+  const msg = (seq: number, pts: number) => ({
+    chat_id: chatId,
+    seq,
+    pts,
+    sender_id: 'peer',
+    date: 1,
+    kind: 'text' as const,
+    text: String(seq),
+  })
 
   test('loadOlder：更大的请求不复用进行中的小请求，排在它后面接着往前拉', async () => {
     const db = new sqlite3.oo1.DB(':memory:')
@@ -165,7 +173,11 @@ describe('评审修复', () => {
     const db = new sqlite3.oo1.DB(':memory:')
     migrate(db)
     const store = new Store(db, 'me', () => {})
-    const replies: unknown[] = [{ ok: false, e: 'rate_limited' }, { ok: false, e: 'rate_limited' }, { ok: true, r: { seq: 1, pts: 1, date: 1 } }]
+    const replies: unknown[] = [
+      { ok: false, e: 'rate_limited' },
+      { ok: false, e: 'rate_limited' },
+      { ok: true, r: { seq: 1, pts: 1, date: 1 } },
+    ]
     let sends = 0
     const conn = {
       online: true,

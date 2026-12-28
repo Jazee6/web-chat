@@ -55,11 +55,7 @@ function MessageScroller({
   useLayoutEffect(() => controller.commit(follow, peek))
   return (
     <ScrollerContext value={controller}>
-      <div
-        data-slot="message-scroller"
-        className={cn('relative flex size-full min-h-0 flex-col overflow-hidden', className)}
-        {...props}
-      />
+      <div data-slot="message-scroller" className={cn('relative flex size-full min-h-0 flex-col overflow-hidden', className)} {...props} />
     </ScrollerContext>
   )
 }
@@ -189,10 +185,4 @@ function MessageScrollerButton({ onClick, ...props }: ComponentProps<typeof Butt
   )
 }
 
-export {
-  MessageScroller,
-  MessageScrollerViewport,
-  MessageScrollerContent,
-  MessageScrollerItem,
-  MessageScrollerButton,
-}
+export { MessageScroller, MessageScrollerViewport, MessageScrollerContent, MessageScrollerItem, MessageScrollerButton }

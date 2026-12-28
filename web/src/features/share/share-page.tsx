@@ -71,7 +71,9 @@ export function SharePage() {
           <EmptyMedia variant="icon">
             <Share2Icon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={1}>Choose a chat</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={1}>
+            Choose a chat
+          </EmptyTitle>
           <EmptyDescription>Pick a chat from the list. {description}</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

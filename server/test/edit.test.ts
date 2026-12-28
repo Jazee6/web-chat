@@ -4,8 +4,7 @@ import { chatWrites, connect, createUser, eventually, inChat, inUser, randomId, 
 
 const lastDialog = (updates: Update[], chatId: string): Dialog | undefined =>
   updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'dialog' && u.ev.dialog.chat_id === chatId ? [u.ev.dialog] : [])).at(-1)
-const changed = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'update_message' ? [u.ev.message] : []))
+const changed = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'update_message' ? [u.ev.message] : []))
 
 async function privatePair() {
   const a = await createUser()

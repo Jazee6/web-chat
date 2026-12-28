@@ -16,14 +16,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import {
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from '@/components/ui/sidebar'
+import { SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '@/components/ui/sidebar'
 import { UserAvatar } from '@/components/user-avatar'
 import { useMe } from '@/features/auth/me'
 import { useFollowingChat } from '@/features/chat/following'
@@ -84,9 +77,7 @@ export function DialogList() {
   const rows = useLiveQuery<DialogRow>(`${DIALOGS_FROM} ${DIALOG_LIST_ORDER}`, [], [topics.dialogs, topics.users, topics.drafts])
 
   if (!rows) {
-    return (
-      <MenuListSkeleton />
-    )
+    return <MenuListSkeleton />
   }
 
   if (rows.length === 0) {
@@ -96,7 +87,9 @@ export function DialogList() {
           <EmptyMedia variant="icon">
             <MessageCircleIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={2}>No chats yet</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={2}>
+            No chats yet
+          </EmptyTitle>
           <EmptyDescription>Add contacts to start a chat or create a group.</EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -135,8 +128,7 @@ export function DialogItem({ row }: { row: DialogRow }) {
       return describeAction(JSON.parse(row.top_action) as ServiceAction, row.top_sender_id, me.id, users)
     }
     // 群组里标出发送者，私聊只标出自己
-    const sender =
-      row.top_sender_id === me.id ? 'You' : row.kind === 'group' ? (users.get(row.top_sender_id)?.name ?? null) : null
+    const sender = row.top_sender_id === me.id ? 'You' : row.kind === 'group' ? (users.get(row.top_sender_id)?.name ?? null) : null
     const text =
       row.top_kind === 'album'
         ? describeMedia({
@@ -179,9 +171,7 @@ export function DialogItem({ row }: { row: DialogRow }) {
                 <span className="truncate font-medium">{row.name ?? ' '}</span>
                 {row.muted === 1 && <BellOffIcon className="size-3.5 shrink-0 self-center text-muted-foreground" aria-label="Muted" />}
               </span>
-              {row.top_date !== null && (
-                <span className="shrink-0 text-xs text-muted-foreground">{formatDialogDate(row.top_date)}</span>
-              )}
+              {row.top_date !== null && <span className="shrink-0 text-xs text-muted-foreground">{formatDialogDate(row.top_date)}</span>}
             </div>
             {/* 固定为徽标的高度：有没有未读数，标题都在同一位置 */}
             <div className="flex h-5 items-center justify-between gap-2">

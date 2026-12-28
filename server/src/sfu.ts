@@ -52,7 +52,10 @@ export class Sfu {
     }
     const json = (await res.json().catch(() => ({}))) as T & { errorCode?: string; errorDescription?: string }
     if (!res.ok || json.errorCode) {
-      throw new SfuError(`${method} ${path.replace(/[0-9a-f]{32,}/g, ':id')}: ${res.status} ${json.errorCode ?? ''} ${json.errorDescription ?? ''}`, res.status)
+      throw new SfuError(
+        `${method} ${path.replace(/[0-9a-f]{32,}/g, ':id')}: ${res.status} ${json.errorCode ?? ''} ${json.errorDescription ?? ''}`,
+        res.status,
+      )
     }
     return json
   }
@@ -85,7 +88,9 @@ export class Sfu {
         ...(t.rid ? { simulcast: simulcast(t.rid) } : {}),
       })),
     })
-    const mids = tracks.map((t) => res.tracks?.find((r) => r.trackName === t.name && r.sessionId === t.session && !r.errorCode)?.mid ?? null)
+    const mids = tracks.map(
+      (t) => res.tracks?.find((r) => r.trackName === t.name && r.sessionId === t.session && !r.errorCode)?.mid ?? null,
+    )
     return { offer: res.requiresImmediateRenegotiation && res.sessionDescription ? res.sessionDescription : null, mids }
   }
 

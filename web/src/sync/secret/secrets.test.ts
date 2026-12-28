@@ -68,7 +68,17 @@ class FakeServer {
       case 'secrets.create':
         this.epoch = 1
         this.leaves = [{ user_id: user, device_id: device }, ...p.adds]
-        this.commits.push({ epoch: 1, sender_id: user, device_id: device, date: 0, commit: null, welcome: p.welcome, adds: p.adds, removes: [], welcomeFor: p.adds.map((a: SecretDevice) => a.device_id) })
+        this.commits.push({
+          epoch: 1,
+          sender_id: user,
+          device_id: device,
+          date: 0,
+          commit: null,
+          welcome: p.welcome,
+          adds: p.adds,
+          removes: [],
+          welcomeFor: p.adds.map((a: SecretDevice) => a.device_id),
+        })
         return { seq: 1, pts: 1, date: 0 }
       case 'secrets.state':
         if (this.epoch === 0) throw new Error('not_found')
@@ -85,7 +95,17 @@ class FakeServer {
         this.epoch = p.epoch
         this.leaves = [...this.leaves.filter((l) => !p.removes.includes(l.device_id)), ...p.adds]
         this.resets = this.resets.filter((id) => !p.adds.some((a: SecretDevice) => a.device_id === id) && !p.removes.includes(id))
-        this.commits.push({ epoch: p.epoch, sender_id: user, device_id: device, date: 0, commit: p.commit, welcome: p.welcome, adds: p.adds, removes: p.removes, welcomeFor: p.adds.map((a: SecretDevice) => a.device_id) })
+        this.commits.push({
+          epoch: p.epoch,
+          sender_id: user,
+          device_id: device,
+          date: 0,
+          commit: p.commit,
+          welcome: p.welcome,
+          adds: p.adds,
+          removes: p.removes,
+          welcomeFor: p.adds.map((a: SecretDevice) => a.device_id),
+        })
         return null
       case 'secrets.commits':
         return {
@@ -267,7 +287,10 @@ describe('Secrets', () => {
       b1.db.exec({ sql: 'UPDATE secret_groups SET state = ? WHERE chat_id = ?', bind: [rewrap(g.state), g.chat_id as string] })
     }
     for (const e of b1.db.selectObjects('SELECT chat_id, epoch, key FROM secret_epochs')) {
-      b1.db.exec({ sql: 'UPDATE secret_epochs SET key = ? WHERE chat_id = ? AND epoch = ?', bind: [rewrap(e.key), e.chat_id as string, e.epoch as number] })
+      b1.db.exec({
+        sql: 'UPDATE secret_epochs SET key = ? WHERE chat_id = ? AND epoch = ?',
+        bind: [rewrap(e.key), e.chat_id as string, e.epoch as number],
+      })
     }
     await b1.secrets.onOpen()
     await b1.secrets.reconcile(CHAT)
@@ -309,7 +332,17 @@ describe('Secrets', () => {
 
     const secret = btoa(String.fromCharCode(...new Uint8Array(32)))
     const key = (name: string) => `test/m/alice/${'A'.repeat(22)}/${name}`
-    const photo = { type: 'photo', key: key('sealed'), preview_key: key('preview'), w: 4, h: 3, size: 100, thumbhash: 'AAAA', secret, mime: 'image/gif' }
+    const photo = {
+      type: 'photo',
+      key: key('sealed'),
+      preview_key: key('preview'),
+      w: 4,
+      h: 3,
+      size: 100,
+      thumbhash: 'AAAA',
+      secret,
+      mime: 'image/gif',
+    }
     const album = await push(server, a1, { t: 'media', media: [photo], random_id: 50 }, b1)
     await vi.waitFor(() => expect(shown(b1, album)?.kind).toBe('media'))
     const row = b1.store.query('SELECT media FROM messages WHERE chat_id = ? AND seq = ?', [CHAT, album])[0]!

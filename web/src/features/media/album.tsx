@@ -105,12 +105,7 @@ function albumCells(items: { w: number; h: number }[]): Cell[] {
   const mixed = rows.some((n) => n !== 2)
   return items.map((item, i) => ({
     cols: items.length === 1 ? 6 : perRow[i] === 2 ? 3 : 2,
-    ratio:
-      items.length === 1
-        ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, item.w / item.h))
-        : perRow[i] === 2 && mixed
-          ? 3 / 2
-          : 1,
+    ratio: items.length === 1 ? Math.min(MAX_RATIO, Math.max(MIN_RATIO, item.w / item.h)) : perRow[i] === 2 && mixed ? 3 / 2 : 1,
   }))
 }
 

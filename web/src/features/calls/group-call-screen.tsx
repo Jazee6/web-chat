@@ -121,9 +121,7 @@ function GroupCallScreen({ view }: { view: GroupView }) {
             {rest.length > 0 && <div className="flex h-24 shrink-0 gap-2 overflow-x-auto sm:h-28">{rest.map((t) => tile(t, 'strip'))}</div>}
           </>
         ) : (
-          <div className={cn('grid min-h-0 flex-1 auto-rows-fr gap-2', COLUMNS[columns])}>
-            {rest.map((t) => tile(t, 'grid'))}
-          </div>
+          <div className={cn('grid min-h-0 flex-1 auto-rows-fr gap-2', COLUMNS[columns])}>{rest.map((t) => tile(t, 'grid'))}</div>
         )}
       </div>
       <div className="flex items-center justify-center gap-3 p-6">

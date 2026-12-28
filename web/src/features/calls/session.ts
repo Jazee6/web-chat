@@ -202,7 +202,12 @@ export async function startCall(chatId: string, peerId: string, relay: boolean):
   pauseVoice()
   clearTimeout(lingerTimer)
   const callId = randomToken()
-  set({ ...IDLE, phase: 'outgoing', peerId, call: { call_id: callId, chat_id: chatId, caller_id: me, callee_id: peerId, state: 'ringing', started_at: Date.now() } })
+  set({
+    ...IDLE,
+    phase: 'outgoing',
+    peerId,
+    call: { call_id: callId, chat_id: chatId, caller_id: me, callee_id: peerId, state: 'ringing', started_at: Date.now() },
+  })
   owner = true
   relayOnly = relay
   iceServers = null

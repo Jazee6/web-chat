@@ -28,7 +28,15 @@ import { DemoChat } from './demo-chat'
 
 const FEATURE_ICONS = [UsersIcon, LockIcon, VideoIcon, ImageIcon, WifiOffIcon, MonitorSmartphoneIcon, KeyRoundIcon]
 /** 功能网格的跨度：两大、三小、两大 */
-const FEATURE_SPANS = ['md:col-span-3', 'md:col-span-3', 'md:col-span-2', 'md:col-span-2', 'md:col-span-2', 'md:col-span-3', 'md:col-span-3']
+const FEATURE_SPANS = [
+  'md:col-span-3',
+  'md:col-span-3',
+  'md:col-span-2',
+  'md:col-span-2',
+  'md:col-span-2',
+  'md:col-span-3',
+  'md:col-span-3',
+]
 
 function GitHubIcon({ className }: { className?: string }) {
   return (
@@ -73,7 +81,11 @@ function SafetyCodeArt() {
 
 function Section({ id, title, lead, children }: { id: string; title: string; lead?: string; children: ReactNode }) {
   return (
-    <section id={id} aria-labelledby={`${id}-title`} className="mx-auto flex w-full max-w-6xl scroll-mt-14 flex-col gap-10 px-6 py-16 md:py-20">
+    <section
+      id={id}
+      aria-labelledby={`${id}-title`}
+      className="mx-auto flex w-full max-w-6xl scroll-mt-14 flex-col gap-10 px-6 py-16 md:py-20"
+    >
       <div className="flex max-w-2xl flex-col gap-3">
         <h2 id={`${id}-title`} className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
           {title}
@@ -137,7 +149,12 @@ export function LandingPage({ lang }: { lang: Lang }) {
             </a>
           </nav>
           <div className="ml-auto flex items-center gap-1">
-            <a href={PATHS[other]} hrefLang={other === 'zh' ? 'zh-Hans' : 'en'} lang={other === 'zh' ? 'zh-Hans' : 'en'} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+            <a
+              href={PATHS[other]}
+              hrefLang={other === 'zh' ? 'zh-Hans' : 'en'}
+              lang={other === 'zh' ? 'zh-Hans' : 'en'}
+              className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+            >
               <GlobeIcon data-icon="inline-start" />
               {t.nav.switchLang}
             </a>
@@ -155,11 +172,11 @@ export function LandingPage({ lang }: { lang: Lang }) {
         {/* 首屏 */}
         <section className="relative isolate overflow-hidden">
           {/* 背景：淡网格加一团主色光晕 */}
+          <div aria-hidden className="absolute inset-0 -z-10 bg-grid" />
           <div
             aria-hidden
-            className="absolute inset-0 -z-10 bg-grid"
+            className="absolute top-[28rem] left-1/2 -z-10 size-[40rem] -translate-x-1/2 rounded-full bg-sidebar-primary/25 blur-3xl"
           />
-          <div aria-hidden className="absolute top-[28rem] left-1/2 -z-10 size-[40rem] -translate-x-1/2 rounded-full bg-sidebar-primary/25 blur-3xl" />
 
           <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-14 px-6 pt-16 pb-24 md:pt-20">
             <div className="flex max-w-3xl flex-col items-center gap-6 text-center">

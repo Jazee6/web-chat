@@ -86,7 +86,13 @@ export async function connect(userId: string, deviceId = uid(), headers: Record<
     raw(frame: { t: string; id: number; m: string; p: unknown }): Promise<Reply<Method>> {
       return new Promise((resolve) => {
         waiting.set(frame.id, (res) =>
-          resolve(res.ok ? { ok: true, r: res.r as never } : res.user_ids ? { ok: false, e: res.e, user_ids: res.user_ids } : { ok: false, e: res.e }),
+          resolve(
+            res.ok
+              ? { ok: true, r: res.r as never }
+              : res.user_ids
+                ? { ok: false, e: res.e, user_ids: res.user_ids }
+                : { ok: false, e: res.e },
+          ),
         )
         ws.send(JSON.stringify(frame))
       })

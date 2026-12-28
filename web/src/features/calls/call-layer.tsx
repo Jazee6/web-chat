@@ -1,12 +1,5 @@
 import { Suspense, lazy, useRef } from 'react'
-import {
-  ChevronDownIcon,
-  MicOffIcon,
-  MonitorUpIcon,
-  PhoneIcon,
-  PhoneOffIcon,
-  PictureInPicture2Icon,
-} from 'lucide-react'
+import { ChevronDownIcon, MicOffIcon, MonitorUpIcon, PhoneIcon, PhoneOffIcon, PictureInPicture2Icon } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -64,12 +57,13 @@ function CallScreen({ view }: { view: CallView }) {
   const corner = view.remote && view.peer.screen && view.peer.camera ? view.remote.camera : null
   const live = view.phase === 'connecting' || view.phase === 'active'
   // 对方关了麦克风：像群组通话的名字标签一样标出来，免得以为是线路没声音
-  const peerMuted = view.phase === 'active' && !view.peer.mic ? (
-    <Badge variant="secondary">
-      <MicOffIcon data-icon="inline-start" />
-      Muted
-    </Badge>
-  ) : null
+  const peerMuted =
+    view.phase === 'active' && !view.peer.mic ? (
+      <Badge variant="secondary">
+        <MicOffIcon data-icon="inline-start" />
+        Muted
+      </Badge>
+    ) : null
 
   return (
     <div
@@ -97,7 +91,9 @@ function CallScreen({ view }: { view: CallView }) {
         )}
         <div className="absolute right-3 bottom-3 flex flex-col items-end gap-2">
           {corner && <StreamVideo stream={corner} className="w-32 rounded-xl" />}
-          {view.camera && <StreamVideo stream={view.camera} muted className={cn('w-32 rounded-xl', isMirrored(view.camera) && '-scale-x-100')} />}
+          {view.camera && (
+            <StreamVideo stream={view.camera} muted className={cn('w-32 rounded-xl', isMirrored(view.camera) && '-scale-x-100')} />
+          )}
         </div>
         <div className="absolute top-3 left-3 flex gap-1">
           {live && (
@@ -136,7 +132,13 @@ function CallScreen({ view }: { view: CallView }) {
             <CameraControl on={view.camera !== null} disabled={!live} onToggle={() => void toggleCamera()} onFlip={flipCamera} />
             {screenShareSupported && (
               <Tip label={view.screen ? 'Stop sharing' : 'Share screen'}>
-                <Toggle variant="outline" size="lg" pressed={view.screen !== null} disabled={!live} onPressedChange={() => void toggleScreen()}>
+                <Toggle
+                  variant="outline"
+                  size="lg"
+                  pressed={view.screen !== null}
+                  disabled={!live}
+                  onPressedChange={() => void toggleScreen()}
+                >
                   <MonitorUpIcon />
                 </Toggle>
               </Tip>

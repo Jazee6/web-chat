@@ -117,9 +117,7 @@ export function useAttachments() {
           if (!alive.current) return
           update(
             item.id,
-            photo
-              ? { media: photo, thumb: URL.createObjectURL(photo.preview), full: URL.createObjectURL(photo.file) }
-              : asFile,
+            photo ? { media: photo, thumb: URL.createObjectURL(photo.preview), full: URL.createObjectURL(photo.file) } : asFile,
           )
         },
         () => {

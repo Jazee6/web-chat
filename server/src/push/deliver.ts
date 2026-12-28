@@ -39,7 +39,10 @@ export async function fetchPushContext(
   const devices = sql.all<{ id: string; push: string }>('SELECT id, push FROM devices WHERE push IS NOT NULL AND revoked_at IS NULL')
   if (devices.length === 0) return { devices: [], names: new Map() }
   const unique = [...new Set(userIds)]
-  const sessionStmt = env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?').bind(selfId, new Date(now).toISOString())
+  const sessionStmt = env.DIRECTORY.prepare('SELECT id FROM session WHERE userId = ? AND expiresAt > ?').bind(
+    selfId,
+    new Date(now).toISOString(),
+  )
   const usersStmt =
     unique.length > 0
       ? env.DIRECTORY.prepare(`SELECT id, name FROM "user" WHERE id IN (${unique.map(() => '?').join(', ')})`).bind(...unique)

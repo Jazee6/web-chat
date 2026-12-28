@@ -6,7 +6,9 @@ import { authOptions, PROVIDER_ID } from './options'
 
 /** 本次登录对应的 IdP 会话。better-auth 先把验证过的 ID Token 写进 account，再创建 session */
 async function currentIdpSessionId(userId: string): Promise<string | null> {
-  const account = await env.DIRECTORY.prepare('SELECT idToken FROM account WHERE userId = ? AND providerId = ? ORDER BY updatedAt DESC LIMIT 1')
+  const account = await env.DIRECTORY.prepare(
+    'SELECT idToken FROM account WHERE userId = ? AND providerId = ? ORDER BY updatedAt DESC LIMIT 1',
+  )
     .bind(userId, PROVIDER_ID)
     .first<{ idToken: string | null }>()
   const sid = account?.idToken ? decode(account.idToken).payload.sid : null

@@ -43,7 +43,9 @@ export function StickerImage({ src, w, h, size = STICKER_DISPLAY }: { src: strin
  */
 export function StickerMessage({ sticker, chatId, seq }: { sticker: Sticker | SealedSticker; chatId?: string; seq?: number }) {
   const [open, setOpen] = useState(false)
-  const [sealed] = useSealedUrls(['secret' in sticker ? { key: sticker.key, secret: sticker.secret, role: 'main', type: sticker.mime } : null])
+  const [sealed] = useSealedUrls([
+    'secret' in sticker ? { key: sticker.key, secret: sticker.secret, role: 'main', type: sticker.mime } : null,
+  ])
   const src = 'secret' in sticker ? sealed! : mediaUrl(sticker.key)
   return (
     <>
@@ -100,7 +102,13 @@ function StickerPreview({
           {save && (
             <Footer>
               <Button disabled={adding || saved} onClick={() => void add()}>
-                {adding ? <Spinner data-icon="inline-start" /> : saved ? <CheckIcon data-icon="inline-start" /> : <StickerIcon data-icon="inline-start" />}
+                {adding ? (
+                  <Spinner data-icon="inline-start" />
+                ) : saved ? (
+                  <CheckIcon data-icon="inline-start" />
+                ) : (
+                  <StickerIcon data-icon="inline-start" />
+                )}
                 {saved ? 'In your stickers' : 'Add to stickers'}
               </Button>
             </Footer>

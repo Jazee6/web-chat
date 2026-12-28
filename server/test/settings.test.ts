@@ -27,11 +27,17 @@ describe('settings.set', () => {
   it('sync.user 在设置有变化时返回完整设置', async () => {
     const a = await createUser()
     const ca = await connect(a.id)
-    expect(await ca.call('sync.user', { pts: 0 })).toEqual({ ok: true, r: { dialogs: [], relations: [], settings: null, calls: [], stickers: [], pts: 0 } })
+    expect(await ca.call('sync.user', { pts: 0 })).toEqual({
+      ok: true,
+      r: { dialogs: [], relations: [], settings: null, calls: [], stickers: [], pts: 0 },
+    })
 
     await ca.call('settings.set', { last_seen: 'nobody' })
     const all = await ca.call('sync.user', { pts: 0 })
-    expect(all).toEqual({ ok: true, r: { dialogs: [], relations: [], settings: { last_seen: 'nobody', notification_preview: true }, calls: [], stickers: [], pts: 1 } })
+    expect(all).toEqual({
+      ok: true,
+      r: { dialogs: [], relations: [], settings: { last_seen: 'nobody', notification_preview: true }, calls: [], stickers: [], pts: 1 },
+    })
     expect(await ca.call('sync.user', { pts: 1 })).toMatchObject({ ok: true, r: { settings: null } })
   })
 

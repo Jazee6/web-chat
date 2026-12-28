@@ -63,16 +63,16 @@ flowchart TB
 
 ## 路由与页面
 
-| 路由 | 视图 |
-| --- | --- |
-| `/` | 对话列表（左栏）+ 空状态；未登录时由 Worker 发介绍页（见下文） |
-| `/c/:chatId` | 会话（移动端全屏；桌面端两栏：左栏对话列表 + 主区会话） |
-| `/c/:chatId/info` | 群组资料与成员 |
-| `/u/:userId` | 资料页：名字、备注名、在线状态；发消息（仅联系人）、开始秘密聊天、加为联系人 / 改备注名 / 删除联系人、拉黑 / 解除拉黑。打开时像打开私聊一样登记查看，据此拿到在线状态 |
-| `/pip/:chatId` | 画中画小窗里 iframe 加载的页面，见下文 |
-| `/share` | Web Share Target 落地页：复用对话列表选会话，选中后将系统分享的文字与文件预填进输入框 |
-| `/join/:code` | 邀请落地页 |
-| `/login` | 介绍页的登录按钮指向这里：已登录回到 `/`，未登录直接跳转到 IdP（better-auth `signIn.social`）；带 `?error=` 时展示登录错误 |
+| 路由              | 视图                                                                                                                                                                  |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`               | 对话列表（左栏）+ 空状态；未登录时由 Worker 发介绍页（见下文）                                                                                                        |
+| `/c/:chatId`      | 会话（移动端全屏；桌面端两栏：左栏对话列表 + 主区会话）                                                                                                               |
+| `/c/:chatId/info` | 群组资料与成员                                                                                                                                                        |
+| `/u/:userId`      | 资料页：名字、备注名、在线状态；发消息（仅联系人）、开始秘密聊天、加为联系人 / 改备注名 / 删除联系人、拉黑 / 解除拉黑。打开时像打开私聊一样登记查看，据此拿到在线状态 |
+| `/pip/:chatId`    | 画中画小窗里 iframe 加载的页面，见下文                                                                                                                                |
+| `/share`          | Web Share Target 落地页：复用对话列表选会话，选中后将系统分享的文字与文件预填进输入框                                                                                 |
+| `/join/:code`     | 邀请落地页                                                                                                                                                            |
+| `/login`          | 介绍页的登录按钮指向这里：已登录回到 `/`，未登录直接跳转到 IdP（better-auth `signIn.social`）；带 `?error=` 时展示登录错误                                            |
 
 设置采用模态对话框（`SettingsDialog`，含 Privacy / Notifications / Audio & Video / Devices / Storage），不占独立路由。
 
@@ -108,26 +108,26 @@ flowchart TB
 
 严格遵守 UI 规则：shadcn 组件组合实现、主题变量、gap 布局、variant 优先。对应关系：
 
-| 场景 | 组件 |
-| --- | --- |
-| 首屏加载对话列表 / 消息 | Skeleton |
-| 上传 / 下载进度 | Progress |
-| 发送中、其他等待 | Spinner（按钮加载状态：文字左侧 + Spinner） |
-| 空对话列表、会话不存在 | Empty |
-| 操作提示（已复制、发送失败） | Toast（shadcn `toast` 组件，不使用 sonner） |
-| 离线横幅、权限不足 | Alert |
-| 撤回消息 / 退出群组 | AlertDialog |
-| 新建群组、转发选择器 | Dialog（移动端 Drawer） |
-| 建群 / 添加联系人表单 | Field + TanStack Form + Valibot，提交时校验 |
-| 成员列表（管理视图） | Data Table（`components/data-table.tsx`）+ TanStack Table |
-| 设备列表、黑名单 | Item |
-| 消息区滚动 | 自行实现的 MessageScroller（`features/chat/message-scroller.tsx`） |
-| 对话列表滚动 | ScrollArea |
-| 图片 / 视频占位 | AspectRatio + ThumbHash |
-| 图标按钮说明、回应人列表 | Tooltip |
-| 会话内搜索 | Command（`CommandDialog`，移动端 Drawer） |
-| 输入框 + 附件 / 发送按钮 | InputGroup |
-| 待发送附件、文件消息 | Attachment（附件栏用 AttachmentGroup 横向滚动，竖向滚轮转为横向；图片只显示图片本身（不用 Attachment），视频显示封面与时长、转码中显示 Progress，点开复用相册的全屏查看器，悬停时右上角出现删除） |
+| 场景                         | 组件                                                                                                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 首屏加载对话列表 / 消息      | Skeleton                                                                                                                                                                                          |
+| 上传 / 下载进度              | Progress                                                                                                                                                                                          |
+| 发送中、其他等待             | Spinner（按钮加载状态：文字左侧 + Spinner）                                                                                                                                                       |
+| 空对话列表、会话不存在       | Empty                                                                                                                                                                                             |
+| 操作提示（已复制、发送失败） | Toast（shadcn `toast` 组件，不使用 sonner）                                                                                                                                                       |
+| 离线横幅、权限不足           | Alert                                                                                                                                                                                             |
+| 撤回消息 / 退出群组          | AlertDialog                                                                                                                                                                                       |
+| 新建群组、转发选择器         | Dialog（移动端 Drawer）                                                                                                                                                                           |
+| 建群 / 添加联系人表单        | Field + TanStack Form + Valibot，提交时校验                                                                                                                                                       |
+| 成员列表（管理视图）         | Data Table（`components/data-table.tsx`）+ TanStack Table                                                                                                                                         |
+| 设备列表、黑名单             | Item                                                                                                                                                                                              |
+| 消息区滚动                   | 自行实现的 MessageScroller（`features/chat/message-scroller.tsx`）                                                                                                                                |
+| 对话列表滚动                 | ScrollArea                                                                                                                                                                                        |
+| 图片 / 视频占位              | AspectRatio + ThumbHash                                                                                                                                                                           |
+| 图标按钮说明、回应人列表     | Tooltip                                                                                                                                                                                           |
+| 会话内搜索                   | Command（`CommandDialog`，移动端 Drawer）                                                                                                                                                         |
+| 输入框 + 附件 / 发送按钮     | InputGroup                                                                                                                                                                                        |
+| 待发送附件、文件消息         | Attachment（附件栏用 AttachmentGroup 横向滚动，竖向滚轮转为横向；图片只显示图片本身（不用 Attachment），视频显示封面与时长、转码中显示 Progress，点开复用相册的全屏查看器，悬停时右上角出现删除） |
 
 ## 画中画
 
@@ -159,20 +159,20 @@ flowchart TB
 
 同步 Worker 启动失败（没有 OPFS、存储空间不足、本地库迁移失败、脚本加载不了）时广播 `failed`，之后每收到一个请求都再广播一次；脚本没能加载时由 Leader 标签页代为回答。各标签页换成一个说明原因的 Empty，「Try again」请 Leader 标签页换一个新的 Worker。没有 Service Worker 的上下文（不安全的上下文、部分隐私窗口）照常启动，只是没有离线外壳与推送。
 
-| 能力 | 用途 |
-| --- | --- |
-| Service Worker + Web App Manifest | 安装为 PWA、离线外壳 |
-| Push API + Notifications | 离线消息通知；点击通知跳转到对应会话 |
-| Badging API | 应用图标未读数 |
-| Web Share Target | 从系统分享面板把文件或链接分享到会话 |
-| WebCodecs / OffscreenCanvas | 媒体转码与缩略图 |
-| Web Locks、BroadcastChannel | 多标签页协调 |
-| Document Picture-in-Picture | 会话画中画（仅 Chromium 桌面版，不支持时隐藏入口） |
-| WebRTC、`getDisplayMedia`、WebAudio | 一对一与群组通话、simulcast、屏幕共享（不支持的浏览器隐藏入口）、铃声 |
-| `enumerateDevices`、`setSinkId`、AudioWorklet + WebAssembly | 选择麦克风、摄像头与扬声器（不支持 `setSinkId` 时隐藏扬声器的选择）、AI 降噪（不支持时隐藏开关） |
-| View Transitions、Popover API、CSS Anchor Positioning、`@starting-style` | 动效、菜单与表情面板定位 |
-| `Intl.Segmenter` | 按字素簇截断预览、表情计数 |
-| `navigator.storage.persist()` | 防止本地库被浏览器清理 |
+| 能力                                                                     | 用途                                                                                             |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Service Worker + Web App Manifest                                        | 安装为 PWA、离线外壳                                                                             |
+| Push API + Notifications                                                 | 离线消息通知；点击通知跳转到对应会话                                                             |
+| Badging API                                                              | 应用图标未读数                                                                                   |
+| Web Share Target                                                         | 从系统分享面板把文件或链接分享到会话                                                             |
+| WebCodecs / OffscreenCanvas                                              | 媒体转码与缩略图                                                                                 |
+| Web Locks、BroadcastChannel                                              | 多标签页协调                                                                                     |
+| Document Picture-in-Picture                                              | 会话画中画（仅 Chromium 桌面版，不支持时隐藏入口）                                               |
+| WebRTC、`getDisplayMedia`、WebAudio                                      | 一对一与群组通话、simulcast、屏幕共享（不支持的浏览器隐藏入口）、铃声                            |
+| `enumerateDevices`、`setSinkId`、AudioWorklet + WebAssembly              | 选择麦克风、摄像头与扬声器（不支持 `setSinkId` 时隐藏扬声器的选择）、AI 降噪（不支持时隐藏开关） |
+| View Transitions、Popover API、CSS Anchor Positioning、`@starting-style` | 动效、菜单与表情面板定位                                                                         |
+| `Intl.Segmenter`                                                         | 按字素簇截断预览、表情计数                                                                       |
+| `navigator.storage.persist()`                                            | 防止本地库被浏览器清理                                                                           |
 
 ## 开发与构建
 

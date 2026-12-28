@@ -23,8 +23,10 @@ export function useViewChat(chatId: string, enabled = true) {
 
 /** 本地的群组对话行；undefined 表示仍在加载，null 表示没有 */
 export function useGroupDialog(chatId: string): GroupDialog | null | undefined {
-  const rows = useLiveQuery<GroupDialog>("SELECT title, status FROM dialogs WHERE chat_id = ? AND kind = 'group'", [chatId], [
-    topics.dialogs,
-  ])
+  const rows = useLiveQuery<GroupDialog>(
+    "SELECT title, status FROM dialogs WHERE chat_id = ? AND kind = 'group'",
+    [chatId],
+    [topics.dialogs],
+  )
   return rows === undefined ? undefined : (rows[0] ?? null)
 }

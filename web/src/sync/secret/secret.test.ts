@@ -28,7 +28,13 @@ async function sealAs(state: Awaited<ReturnType<typeof mls.decodeState>>, sender
   })
 }
 
-async function openAs<T>(state: Awaited<ReturnType<typeof mls.decodeState>>, cipher: string, senderId: string, binding: Binding, chatId = CHAT) {
+async function openAs<T>(
+  state: Awaited<ReturnType<typeof mls.decodeState>>,
+  cipher: string,
+  senderId: string,
+  binding: Binding,
+  chatId = CHAT,
+) {
   return open<T>(cipher, {
     chatId,
     senderId,

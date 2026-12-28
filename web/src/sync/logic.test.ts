@@ -32,7 +32,10 @@ describe('drain', () => {
   })
 
   it('drops updates that are already applied', () => {
-    const { ready, waiting, local } = drain(6, [{ pts: 5, count: 1 }, { pts: 6, count: 1 }])
+    const { ready, waiting, local } = drain(6, [
+      { pts: 5, count: 1 },
+      { pts: 6, count: 1 },
+    ])
     expect(ready).toEqual([])
     expect(waiting).toEqual([])
     expect(local).toBe(6)

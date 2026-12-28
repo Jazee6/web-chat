@@ -30,7 +30,11 @@ export function useCallStatus(view: CallView): string {
     case 'ended':
       if (view.error) return view.error
       if (!view.result) return 'Call ended'
-      return describeCall(view.result, view.call?.caller_id === me.id, view.connectedAt && view.endedAt ? (view.endedAt - view.connectedAt) / 1000 : 0)
+      return describeCall(
+        view.result,
+        view.call?.caller_id === me.id,
+        view.connectedAt && view.endedAt ? (view.endedAt - view.connectedAt) / 1000 : 0,
+      )
     case 'idle':
       return ''
   }
@@ -51,7 +55,6 @@ export function useCallBar(): CallView | null {
   const view = useCall()
   return view.minimized && view.phase !== 'idle' && view.phase !== 'ended' ? view : null
 }
-
 
 /** 群组通话的时长：每个人都从发起时算，与通话记录一致（发起时间是服务端的时钟，偏差导致的负数按 0） */
 export function groupCallDuration(view: GroupView, now: number): string {

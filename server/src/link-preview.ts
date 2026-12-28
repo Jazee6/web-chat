@@ -237,9 +237,7 @@ linkPreview.post('/', async (c) => {
     return c.json({ title: null, image: null } satisfies LinkMeta)
   }
   const ttl = meta.title || meta.image ? CACHE_TTL_S : MISS_TTL_S
-  c.executionCtx.waitUntil(
-    caches.default.put(key, new Response(JSON.stringify(meta), { headers: { 'Cache-Control': `max-age=${ttl}` } })),
-  )
+  c.executionCtx.waitUntil(caches.default.put(key, new Response(JSON.stringify(meta), { headers: { 'Cache-Control': `max-age=${ttl}` } })))
   return c.json(meta)
 })
 

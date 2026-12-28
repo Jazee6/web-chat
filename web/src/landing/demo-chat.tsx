@@ -184,7 +184,10 @@ export function DemoChat({ copy }: { copy: Copy['demo'] }) {
                   <span className="flex items-center gap-1.5">
                     <span className="flex gap-0.5">
                       {DOT_DELAYS.map((delay) => (
-                        <span key={delay} className={cn('size-1 animate-bounce rounded-full bg-current motion-reduce:animate-none', delay)} />
+                        <span
+                          key={delay}
+                          className={cn('size-1 animate-bounce rounded-full bg-current motion-reduce:animate-none', delay)}
+                        />
                       ))}
                     </span>
                     {copy.typing}

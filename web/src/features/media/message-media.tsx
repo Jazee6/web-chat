@@ -76,18 +76,16 @@ function SealedSentMedia({ media }: { media: SealedMedia[] }) {
   }
   // 秘密聊天里的贴纸不能添加到我的贴纸
   if (first?.type === 'sticker') return <StickerMessage sticker={first} />
-  const photos = album.map(
-    (m, i): AlbumPhoto => ({
-      full: gifs[i] ?? { key: m.key, secret: m.secret, role: 'main', type: m.type === 'photo' ? m.mime : 'video/mp4' },
-      preview: previews[i] ?? thumbhashUrl(m.thumbhash),
-      w: m.w,
-      h: m.h,
-      thumbhash: m.thumbhash,
-      animated: gif(m),
-      name: m.type === 'photo' ? `photo.${m.mime.split('/')[1]}` : 'video.mp4',
-      ...(m.type === 'video' ? { video: { duration: m.duration } } : {}),
-    }),
-  )
+  const photos = album.map((m, i): AlbumPhoto => ({
+    full: gifs[i] ?? { key: m.key, secret: m.secret, role: 'main', type: m.type === 'photo' ? m.mime : 'video/mp4' },
+    preview: previews[i] ?? thumbhashUrl(m.thumbhash),
+    w: m.w,
+    h: m.h,
+    thumbhash: m.thumbhash,
+    animated: gif(m),
+    name: m.type === 'photo' ? `photo.${m.mime.split('/')[1]}` : 'video.mp4',
+    ...(m.type === 'video' ? { video: { duration: m.duration } } : {}),
+  }))
   return <Album photos={photos} />
 }
 
@@ -99,7 +97,10 @@ function SealedSentMedia({ media }: { media: SealedMedia[] }) {
 export function PendingMedia({ json, randomId, failed }: { json: string; randomId: number; failed: boolean }) {
   const media = JSON.parse(json) as OutboxMedia[]
   // 只要图片与视频的（文件消息不需要预览）
-  const urls = useLocalUrls(randomId, media.flatMap((m) => ('preview' in m ? [m.file, m.preview] : [])))
+  const urls = useLocalUrls(
+    randomId,
+    media.flatMap((m) => ('preview' in m ? [m.file, m.preview] : [])),
+  )
   const uploaded = useUploadProgress(randomId)
   const progress = failed ? undefined : uploaded === undefined ? null : Math.round(uploaded * 100)
   const [first] = media
@@ -174,12 +175,7 @@ function FileAttachment({
             <AttachmentDescription>{formatBytes(size)}</AttachmentDescription>
           )}
         </AttachmentContent>
-        {href && (
-          <AttachmentTrigger
-            aria-label={`Download ${name}`}
-            render={<a href={href} download={name} rel="noreferrer" />}
-          />
-        )}
+        {href && <AttachmentTrigger aria-label={`Download ${name}`} render={<a href={href} download={name} rel="noreferrer" />} />}
         {onDownload && <AttachmentTrigger aria-label={`Download ${name}`} disabled={downloading} onClick={onDownload} />}
       </Attachment>
     </div>

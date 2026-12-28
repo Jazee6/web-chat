@@ -28,9 +28,7 @@ export type VideoSource = {
 }
 
 export type VideoPlan =
-  | { kind: 'remux' }
-  | { kind: 'transcode'; width: number; height: number; frameRate?: number; videoBitrate: number }
-  | { kind: 'too_long' }
+  { kind: 'remux' } | { kind: 'transcode'; width: number; height: number; frameRate?: number; videoBitrate: number } | { kind: 'too_long' }
 
 export function planVideo(src: VideoSource): VideoPlan {
   if (src.duration > MAX_VIDEO_SECONDS) return { kind: 'too_long' }

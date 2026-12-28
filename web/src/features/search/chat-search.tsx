@@ -164,9 +164,8 @@ function Hits({
   // 加载更多会换一个查询：新结果到达前继续显示旧结果
   const [shown, setShown] = useState(hits)
   if (hits !== undefined && hits !== shown) setShown(hits)
-  const minSeq = useLiveQuery<{ min_seq: number }>('SELECT min_seq FROM chats WHERE chat_id = ?', [chatId], [
-    topics.chat(chatId),
-  ])?.[0]?.min_seq
+  const minSeq = useLiveQuery<{ min_seq: number }>('SELECT min_seq FROM chats WHERE chat_id = ?', [chatId], [topics.chat(chatId)])?.[0]
+    ?.min_seq
 
   const itemsRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -177,9 +176,7 @@ function Hits({
       restore.current = ''
       if (!shown.some((hit) => String(hit.seq) === value)) return
       onRestore(value)
-      requestAnimationFrame(() =>
-        itemsRef.current?.querySelector(`[data-value="${value}"]`)?.scrollIntoView({ block: 'nearest' }),
-      )
+      requestAnimationFrame(() => itemsRef.current?.querySelector(`[data-value="${value}"]`)?.scrollIntoView({ block: 'nearest' }))
     })
     return () => cancelAnimationFrame(frame)
   }, [shown, restore, onRestore])
@@ -252,9 +249,8 @@ function useBackfill(chatId: string): Backfill {
 }
 
 function BackfillItem({ chatId, minSeq, backfill }: { chatId: string; minSeq: number; backfill: Backfill }) {
-  const topSeq = useLiveQuery<{ top_seq: number }>('SELECT top_seq FROM dialogs WHERE chat_id = ?', [chatId], [
-    topics.dialogs,
-  ])?.[0]?.top_seq
+  const topSeq = useLiveQuery<{ top_seq: number }>('SELECT top_seq FROM dialogs WHERE chat_id = ?', [chatId], [topics.dialogs])?.[0]
+    ?.top_seq
 
   let label: ReactNode = (
     <>

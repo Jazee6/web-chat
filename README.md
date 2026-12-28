@@ -66,13 +66,13 @@ Then continue with [After deploying](#after-deploying), and deploy again with `b
 
 Register a client with your provider:
 
-| Setting | Value |
-| --- | --- |
-| Redirect URI | `https://<app domain>/api/auth/callback/idp` |
-| Post-logout redirect URI | `https://<app domain>/` |
+| Setting                            | Value                                              |
+| ---------------------------------- | -------------------------------------------------- |
+| Redirect URI                       | `https://<app domain>/api/auth/callback/idp`       |
+| Post-logout redirect URI           | `https://<app domain>/`                            |
 | Back-channel logout URI (optional) | `https://<app domain>/api/auth/backchannel-logout` |
-| Client authentication | `client_secret_basic` |
-| Scopes | `openid profile email` (PKCE is on) |
+| Client authentication              | `client_secret_basic`                              |
+| Scopes                             | `openid profile email` (PKCE is on)                |
 
 #### 2. R2
 
@@ -114,25 +114,25 @@ Open `https://<app domain>/api/auth/ok`. It returns `{"ok":true}` when everythin
 
 ### Environment variables
 
-| Name | Type | Description | Required |
-| --- | --- | --- | --- |
-| BETTER_AUTH_URL | var | The app's public URL | ✅ |
-| OAUTH_DISCOVERY_URL | var | The provider's `/.well-known/openid-configuration` | ✅ |
-| OAUTH_CLIENT_ID | var | Client ID registered with the provider | ✅ |
-| R2_ACCOUNT_ID | var | Cloudflare account ID (for the R2 S3 endpoint) | ✅ |
-| R2_BUCKET | var | Media bucket name, the same as `r2_buckets` | ✅ |
-| MEDIA_ORIGIN | var | The media bucket's custom domain, read at build time | ✅ |
-| MEDIA_KEY_PREFIX | var | Object key prefix: empty in production, `dev/` in development | |
-| VAPID_PUBLIC_KEY | var | Web Push public key, read at build time | For notifications |
-| BETTER_AUTH_SECRET | secret | Cookie signing key, at least 32 random bytes | ✅ |
-| OAUTH_CLIENT_SECRET | secret | Client secret | ✅ |
-| R2_ACCESS_KEY_ID | secret | R2 API token access key ID | ✅ |
-| R2_SECRET_ACCESS_KEY | secret | R2 API token secret | ✅ |
-| VAPID_PRIVATE_KEY | secret | Web Push private key (base64url, 32 bytes) | For notifications |
-| TURN_KEY_ID | secret | Realtime TURN key ID | For calls |
-| TURN_KEY_API_TOKEN | secret | Realtime TURN key API token | For calls |
-| SFU_KEY_ID | secret | Realtime SFU app ID | For group calls |
-| SFU_KEY_API_TOKEN | secret | Realtime SFU app secret | For group calls |
+| Name                 | Type   | Description                                                   | Required          |
+| -------------------- | ------ | ------------------------------------------------------------- | ----------------- |
+| BETTER_AUTH_URL      | var    | The app's public URL                                          | ✅                |
+| OAUTH_DISCOVERY_URL  | var    | The provider's `/.well-known/openid-configuration`            | ✅                |
+| OAUTH_CLIENT_ID      | var    | Client ID registered with the provider                        | ✅                |
+| R2_ACCOUNT_ID        | var    | Cloudflare account ID (for the R2 S3 endpoint)                | ✅                |
+| R2_BUCKET            | var    | Media bucket name, the same as `r2_buckets`                   | ✅                |
+| MEDIA_ORIGIN         | var    | The media bucket's custom domain, read at build time          | ✅                |
+| MEDIA_KEY_PREFIX     | var    | Object key prefix: empty in production, `dev/` in development |                   |
+| VAPID_PUBLIC_KEY     | var    | Web Push public key, read at build time                       | For notifications |
+| BETTER_AUTH_SECRET   | secret | Cookie signing key, at least 32 random bytes                  | ✅                |
+| OAUTH_CLIENT_SECRET  | secret | Client secret                                                 | ✅                |
+| R2_ACCESS_KEY_ID     | secret | R2 API token access key ID                                    | ✅                |
+| R2_SECRET_ACCESS_KEY | secret | R2 API token secret                                           | ✅                |
+| VAPID_PRIVATE_KEY    | secret | Web Push private key (base64url, 32 bytes)                    | For notifications |
+| TURN_KEY_ID          | secret | Realtime TURN key ID                                          | For calls         |
+| TURN_KEY_API_TOKEN   | secret | Realtime TURN key API token                                   | For calls         |
+| SFU_KEY_ID           | secret | Realtime SFU app ID                                           | For group calls   |
+| SFU_KEY_API_TOKEN    | secret | Realtime SFU app secret                                       | For group calls   |
 
 #### TURN_KEY_ID / SFU_KEY_ID
 

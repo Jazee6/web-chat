@@ -75,7 +75,9 @@ export function CallsPanel() {
               <EmptyMedia variant="icon">
                 <PhoneIcon />
               </EmptyMedia>
-              <EmptyTitle role="heading" aria-level={2}>No calls yet</EmptyTitle>
+              <EmptyTitle role="heading" aria-level={2}>
+                No calls yet
+              </EmptyTitle>
               <EmptyDescription>Calls you make and receive will show up here.</EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -84,7 +86,11 @@ export function CallsPanel() {
             <SidebarGroupContent>
               <SidebarMenu ref={listRef} className="relative">
                 {calls.map((call) =>
-                  isGroupChatId(call.chat_id) ? <GroupCallItem key={call.call_id} call={call} /> : <CallItem key={call.call_id} call={call} />,
+                  isGroupChatId(call.chat_id) ? (
+                    <GroupCallItem key={call.call_id} call={call} />
+                  ) : (
+                    <CallItem key={call.call_id} call={call} />
+                  ),
                 )}
               </SidebarMenu>
             </SidebarGroupContent>

@@ -111,7 +111,10 @@ describe('secrets.create', () => {
     expect(state.ok && state.r.devices).toEqual({ [a.id]: [a1.deviceId, a2.deviceId].sort(), [b.id]: [b1.deviceId] })
 
     const forB = await b1.call('secrets.commits', { chat_id: chatId, after: 0 })
-    expect(forB).toMatchObject({ ok: true, r: { commits: [{ epoch: 1, sender_id: a.id, device_id: a1.deviceId, commit: null, welcome: b64('welcome-1') }] } })
+    expect(forB).toMatchObject({
+      ok: true,
+      r: { commits: [{ epoch: 1, sender_id: a.id, device_id: a1.deviceId, commit: null, welcome: b64('welcome-1') }] },
+    })
     const forA1 = await a1.call('secrets.commits', { chat_id: chatId, after: 0 })
     expect(forA1.ok && forA1.r.commits[0]).not.toHaveProperty('welcome')
     expect(await b1.call('secrets.commits', { chat_id: chatId, after: 1 })).toEqual({ ok: true, r: { commits: [] } })
@@ -140,7 +143,10 @@ describe('secrets.create', () => {
     await b1.call('users.block', { user_id: a.id })
     const chatId = newSecretChatId(a.id, b.id)
     const before = await chatWrites(chatId)
-    expect(await a1.call('secrets.create', { chat_id: chatId, random_id: 1, welcome: b64('w'), adds: [] })).toEqual({ ok: false, e: 'blocked' })
+    expect(await a1.call('secrets.create', { chat_id: chatId, random_id: 1, welcome: b64('w'), adds: [] })).toEqual({
+      ok: false,
+      e: 'blocked',
+    })
     expect(await chatWrites(chatId)).toBe(before)
   })
 })
@@ -152,7 +158,15 @@ describe('secrets.send / edit / react / recall', () => {
     const sent = await a1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('hello') })
     expect(sent).toMatchObject({ ok: true, r: { seq: 2 } })
     await eventually(() => expect(newMessages(b1.updates)).toHaveLength(2))
-    expect(newMessages(b1.updates)[1]).toEqual({ chat_id: chatId, seq: 2, pts: 2, sender_id: a.id, date: expect.any(Number), kind: 'cipher', cipher: b64('hello') })
+    expect(newMessages(b1.updates)[1]).toEqual({
+      chat_id: chatId,
+      seq: 2,
+      pts: 2,
+      sender_id: a.id,
+      date: expect.any(Number),
+      kind: 'cipher',
+      cipher: b64('hello'),
+    })
     expect((await chatWrites(chatId)) - before.chat).toBe(2)
     expect((await userWrites(b.id)) - before.b).toBe(1)
     expect(dialogOf(b1.updates, chatId)?.top_preview).toMatchObject({ kind: 'cipher', cipher: b64('hello'), sender_id: a.id })
@@ -162,7 +176,10 @@ describe('secrets.send / edit / react / recall', () => {
       e: 'stale_epoch',
     })
     // 普通消息的方法不能用在秘密聊天里
-    expect(await a1.call('messages.send', { chat_id: chatId, random_id: randomId(), text: 'plain' })).toEqual({ ok: false, e: 'bad_request' })
+    expect(await a1.call('messages.send', { chat_id: chatId, random_id: randomId(), text: 'plain' })).toEqual({
+      ok: false,
+      e: 'bad_request',
+    })
     expect(await a1.call('messages.react', { chat_id: chatId, seq: 2, emoji: '👍' })).toEqual({ ok: false, e: 'bad_request' })
     expect(await a1.call('messages.pin', { chat_id: chatId, random_id: randomId(), seq: 2 })).toEqual({ ok: false, e: 'forbidden' })
     expect(await a1.call('calls.start', { chat_id: chatId, call_id: 'A'.repeat(22) })).toEqual({ ok: false, e: 'bad_request' })
@@ -181,7 +198,13 @@ describe('secrets.send / edit / react / recall', () => {
     expect(await b1.call('secrets.edit', { chat_id: chatId, seq: 2, epoch: 1, cipher: b64('m3') })).toEqual({ ok: false, e: 'forbidden' })
     expect(await b1.call('secrets.react', { chat_id: chatId, seq: 2, epoch: 1, cipher: b64('r') })).toEqual({ ok: true, r: null })
     await eventually(() => expect(changed(b1.updates)).toHaveLength(2))
-    expect(changed(b1.updates)[1]).toMatchObject({ seq: 2, kind: 'cipher', cipher: b64('m2'), edit_date: expect.any(Number), reactions: { [b.id]: b64('r') } })
+    expect(changed(b1.updates)[1]).toMatchObject({
+      seq: 2,
+      kind: 'cipher',
+      cipher: b64('m2'),
+      edit_date: expect.any(Number),
+      reactions: { [b.id]: b64('r') },
+    })
     // 回应不改变摘要：对话行不写
     const before = await userWrites(a.id)
     await b1.call('secrets.react', { chat_id: chatId, seq: 2, epoch: 1, cipher: null })
@@ -196,8 +219,14 @@ describe('secrets.send / edit / react / recall', () => {
   it('拉黑期间双方都不能发送', async () => {
     const { b, a1, b1, chatId } = await secretPair()
     await a1.call('users.block', { user_id: b.id })
-    expect(await a1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({ ok: false, e: 'blocked' })
-    expect(await b1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({ ok: false, e: 'blocked' })
+    expect(await a1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({
+      ok: false,
+      e: 'blocked',
+    })
+    expect(await b1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({
+      ok: false,
+      e: 'blocked',
+    })
   })
 })
 
@@ -213,7 +242,9 @@ describe('secrets.commit', () => {
     expect(claimed.ok && claimed.r.key_packages.map((k) => k.device_id)).toEqual([b2.deviceId])
     const before = await chatWrites(chatId)
     const adds = [{ user_id: b.id, device_id: b2.deviceId }]
-    expect(await a1.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c2'), welcome: b64('w2'), adds, removes: [] })).toEqual({
+    expect(
+      await a1.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c2'), welcome: b64('w2'), adds, removes: [] }),
+    ).toEqual({
       ok: true,
       r: null,
     })
@@ -223,19 +254,26 @@ describe('secrets.commit', () => {
       ok: false,
       e: 'stale_epoch',
     })
-    await eventually(() => expect(newMessages(b2.updates).at(-1)).toMatchObject({ kind: 'service', action: { type: 'secret_devices', user_ids: [b.id] } }))
+    await eventually(() =>
+      expect(newMessages(b2.updates).at(-1)).toMatchObject({ kind: 'service', action: { type: 'secret_devices', user_ids: [b.id] } }),
+    )
     const forB2 = await b2.call('secrets.commits', { chat_id: chatId, after: 0 })
     expect(forB2.ok && forB2.r.commits.map((c) => [c.epoch, c.welcome ?? null])).toEqual([
       [1, null],
       [2, b64('w2')],
     ])
-    expect(await b1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({ ok: false, e: 'stale_epoch' })
+    expect(await b1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({
+      ok: false,
+      e: 'stale_epoch',
+    })
   })
 
   it('加入的必须是现有的、还不在组里的设备；移除的必须在组里；不在组里的设备不能提交', async () => {
     const { a, b, a1, b1, chatId } = await secretPair()
     const stranger = { user_id: b.id, device_id: 'nope' }
-    expect(await a1.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c'), welcome: b64('w'), adds: [stranger], removes: [] })).toEqual({
+    expect(
+      await a1.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c'), welcome: b64('w'), adds: [stranger], removes: [] }),
+    ).toEqual({
       ok: false,
       e: 'bad_request',
     })
@@ -254,7 +292,9 @@ describe('secrets.commit', () => {
       e: 'bad_request',
     })
     const outsider = await connect(a.id, await createSession(a.id))
-    expect(await outsider.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c'), adds: [], removes: [b1.deviceId] })).toEqual({
+    expect(
+      await outsider.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c'), adds: [], removes: [b1.deviceId] }),
+    ).toEqual({
       ok: false,
       e: 'forbidden',
     })
@@ -273,7 +313,14 @@ describe('secrets.commit', () => {
     expect(a1.events.slice(seen)).not.toContainEqual({ type: 'secret', chat_id: chatId })
     const device = { user_id: b.id, device_id: b1.deviceId }
     expect(
-      await a1.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: b64('c'), welcome: b64('w'), adds: [device], removes: [b1.deviceId] }),
+      await a1.call('secrets.commit', {
+        chat_id: chatId,
+        epoch: 2,
+        commit: b64('c'),
+        welcome: b64('w'),
+        adds: [device],
+        removes: [b1.deviceId],
+      }),
     ).toEqual({ ok: true, r: null })
     const after = await a1.call('secrets.state', { chat_id: chatId })
     expect(after.ok && after.r.resets).toEqual([])
@@ -307,7 +354,6 @@ describe('secrets.commit', () => {
     })
     await eventually(() => expect(a1.events).toContainEqual({ type: 'secret', chat_id: chatId }))
   })
-
 })
 
 describe('删除秘密聊天', () => {
@@ -318,7 +364,10 @@ describe('删除秘密聊天', () => {
     expect(dialogOf(b1.updates, chatId)?.status).toBe('deleted')
     await eventually(() => expect(dialogOf(a1.updates, chatId)?.status).toBe('deleted'))
     expect(await inChat(chatId, (o) => o.sql.one<{ n: number }>('SELECT count(*) AS n FROM messages')!.n)).toBe(0)
-    expect(await a1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({ ok: false, e: 'not_found' })
+    expect(await a1.call('secrets.send', { chat_id: chatId, random_id: randomId(), epoch: 1, cipher: b64('x') })).toEqual({
+      ok: false,
+      e: 'not_found',
+    })
     expect(await a1.call('sync.chat', { chat_id: chatId, pts: 0, limit: 10 })).toEqual({ ok: false, e: 'forbidden' })
     expect(await a1.call('dialogs.delete', { chat_id: chatId })).toEqual({ ok: false, e: 'not_found' })
   })

@@ -23,12 +23,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -74,7 +69,13 @@ export function GroupInfoPage({ chatId }: { chatId: string }) {
       <header className="flex h-14 shrink-0 items-center gap-2 px-3">
         {/* 手机上只留返回：左栏在这里只是个抽屉，和返回并排容易混淆 */}
         {!isMobile && <SidebarTrigger />}
-        <Button variant="ghost" size="icon-sm" aria-label="Back to chat" nativeButton={false} render={<Link to="/c/$chatId" params={{ chatId }} />}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Back to chat"
+          nativeButton={false}
+          render={<Link to="/c/$chatId" params={{ chatId }} />}
+        >
           <ArrowLeftIcon />
         </Button>
         <h1 className="truncate font-medium">Group info</h1>
@@ -183,12 +184,7 @@ function MemberView({ chatId, title }: { chatId: string; title: string }) {
         description="New members can see the whole chat history."
       >
         {(Footer) => (
-          <AddMembersForm
-            chatId={chatId}
-            memberIds={members?.map((m) => m.user_id) ?? []}
-            Footer={Footer}
-            onDone={() => setDialog(null)}
-          />
+          <AddMembersForm chatId={chatId} memberIds={members?.map((m) => m.user_id) ?? []} Footer={Footer} onDone={() => setDialog(null)} />
         )}
       </ResponsiveDialog>
     </>
@@ -380,7 +376,17 @@ const titleSchema = v.object({
   ),
 })
 
-function RenameForm({ chatId, title, Footer, onDone }: { chatId: string; title: string; Footer: DialogFooterComponent; onDone: () => void }) {
+function RenameForm({
+  chatId,
+  title,
+  Footer,
+  onDone,
+}: {
+  chatId: string
+  title: string
+  Footer: DialogFooterComponent
+  onDone: () => void
+}) {
   const [rid] = useState(randomId)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const form = useForm({

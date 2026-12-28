@@ -99,7 +99,13 @@ describe('secret chats with real MLS', () => {
     // a1 建组并把 b1 加进来；Welcome 是真实大小的
     const prepared = genuine((await ok(a1.c.call('secrets.prepare', { user_id: b.id }))).key_packages)
     expect(prepared.map((k) => k.device_id)).toEqual([b1.c.deviceId])
-    const created = await mls.create(chatId, pair, a.id, a1.c.deviceId, prepared.map((k) => k.key_package))
+    const created = await mls.create(
+      chatId,
+      pair,
+      a.id,
+      a1.c.deviceId,
+      prepared.map((k) => k.key_package),
+    )
     a1.state = created.state
     await ok(
       a1.c.call('secrets.create', {
@@ -112,7 +118,12 @@ describe('secret chats with real MLS', () => {
     await catchUp(b1, chatId)
     expect(mls.epochOf(b1.state!)).toBe(1)
     const st = await ok(a1.c.call('secrets.state', { chat_id: chatId }))
-    expect(st.leaves.map((l) => l.device_id).sort()).toEqual(mls.leavesOf(b1.state!).map((l) => l.device_id).sort())
+    expect(st.leaves.map((l) => l.device_id).sort()).toEqual(
+      mls
+        .leavesOf(b1.state!)
+        .map((l) => l.device_id)
+        .sort(),
+    )
 
     // 消息：服务端只看到密文
     const hello: SecretPayload = { t: 'text', text: 'hello from a1', random_id: randomId() }
@@ -137,11 +148,20 @@ describe('secret chats with real MLS', () => {
     const before = await safetyCode(mls.leavesOf(b1.state!))
     const st2 = await ok(b1.c.call('secrets.state', { chat_id: chatId }))
     const inGroup = new Set(st2.leaves.map((l) => l.device_id))
-    const wanted = Object.entries(st2.devices).flatMap(([user_id, ids]) => ids.filter((id) => !inGroup.has(id)).map((device_id) => ({ user_id, device_id })))
+    const wanted = Object.entries(st2.devices).flatMap(([user_id, ids]) =>
+      ids.filter((id) => !inGroup.has(id)).map((device_id) => ({ user_id, device_id })),
+    )
     expect(wanted).toEqual([{ user_id: a.id, device_id: a2.c.deviceId }])
     const claimed = genuine((await ok(b1.c.call('secrets.claim', { chat_id: chatId, devices: wanted }))).key_packages)
-    const next = await mls.commit(b1.state!, parseSecretChatId(chatId)!, claimed.map((k) => k.key_package), [])
-    await ok(b1.c.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: next.commit, welcome: next.welcome!, adds: wanted, removes: [] }))
+    const next = await mls.commit(
+      b1.state!,
+      parseSecretChatId(chatId)!,
+      claimed.map((k) => k.key_package),
+      [],
+    )
+    await ok(
+      b1.c.call('secrets.commit', { chat_id: chatId, epoch: 2, commit: next.commit, welcome: next.welcome!, adds: wanted, removes: [] }),
+    )
     b1.state = next.state
     await catchUp(a1, chatId)
     await catchUp(a2, chatId)
@@ -150,13 +170,19 @@ describe('secret chats with real MLS', () => {
     expect(codes[0]).toEqual(codes[1])
     expect(codes[2]).toEqual(codes[1])
     expect(codes[0]).not.toEqual(before)
-    await eventually(async () => expect((await ok(b1.c.call('messages.history', { chat_id: chatId, limit: 50 }))).messages.some((m) => m.kind === 'service')).toBe(true))
+    await eventually(async () =>
+      expect((await ok(b1.c.call('messages.history', { chat_id: chatId, limit: 50 }))).messages.some((m) => m.kind === 'service')).toBe(
+        true,
+      ),
+    )
 
     // 还用旧纪元加密的被拒绝；用新纪元的双方的设备都解得开
     const stale = await sealAs({ ...a1, state: created.state }, chatId, hello, { kind: 'message' })
     expect(await a1.c.call('secrets.send', { chat_id: chatId, random_id: randomId(), ...stale })).toEqual({ ok: false, e: 'stale_epoch' })
     const laptop: SecretPayload = { t: 'text', text: 'from a2', random_id: randomId() }
-    const second = await ok(a2.c.call('secrets.send', { chat_id: chatId, random_id: randomId(), ...(await sealAs(a2, chatId, laptop, { kind: 'message' })) }))
+    const second = await ok(
+      a2.c.call('secrets.send', { chat_id: chatId, random_id: randomId(), ...(await sealAs(a2, chatId, laptop, { kind: 'message' })) }),
+    )
     for (const d of [a1, b1]) {
       const [m] = (await history(d, chatId)).filter((x) => x.seq === second.seq)
       expect(await openAs(d, chatId, m!.cipher, a.id, { kind: 'message' })).toEqual(laptop)

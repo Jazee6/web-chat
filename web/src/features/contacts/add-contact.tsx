@@ -16,10 +16,9 @@ import { useSidebarPanel } from './panel-context'
 
 const schema = v.object({
   // 空着时只提示一条
-  email: v.config(
-    v.pipe(v.string(), v.trim(), v.nonEmpty('Enter an email address.'), v.email('Enter a valid email address.')),
-    { abortPipeEarly: true },
-  ),
+  email: v.config(v.pipe(v.string(), v.trim(), v.nonEmpty('Enter an email address.'), v.email('Enter a valid email address.')), {
+    abortPipeEarly: true,
+  }),
   alias: v.pipe(v.string(), v.trim(), v.maxLength(MAX_ALIAS_LENGTH, `Use ${MAX_ALIAS_LENGTH} characters or fewer.`)),
 })
 

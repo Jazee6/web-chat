@@ -69,8 +69,7 @@ export function StorageSettings() {
           <FieldContent>
             <FieldLabel htmlFor="cache-limit">Media cache limit</FieldLabel>
             <FieldDescription>
-              Photos you’ve viewed are kept on this device so they open instantly, even offline. The oldest are removed
-              first.
+              Photos you’ve viewed are kept on this device so they open instantly, even offline. The oldest are removed first.
             </FieldDescription>
           </FieldContent>
           <Select

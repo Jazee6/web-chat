@@ -22,9 +22,7 @@ describe('P0-1: sendObjects 媒体归属与防删除绕过', () => {
 
     const pendingKey = `${PREFIX}p/${a.id}/${'a'.repeat(22)}/photo.webp`
     const previewKey = `${PREFIX}p/${a.id}/${'a'.repeat(22)}/preview.webp`
-    const media: Photo[] = [
-      { type: 'photo', key: pendingKey, preview_key: previewKey, w: 100, h: 100, size: 10, thumbhash: b64('th') },
-    ]
+    const media: Photo[] = [{ type: 'photo', key: pendingKey, preview_key: previewKey, w: 100, h: 100, size: 10, thumbhash: b64('th') }]
     await stored(media)
 
     const rid = randomId()
@@ -60,7 +58,10 @@ describe('P0-2 & P1-5: 秘密聊天鉴权、单实例门禁与防自删锁死', 
     await b1.call('secrets.publish', { replace: false, key_packages: [kp('1')], last_resort: kp('last') })
 
     // 伪造不存在的秘密聊天 ID
-    const fake = await a1.call('secrets.claim', { chat_id: newSecretChatId(a.id, b.id), devices: [{ user_id: b.id, device_id: b1.deviceId }] })
+    const fake = await a1.call('secrets.claim', {
+      chat_id: newSecretChatId(a.id, b.id),
+      devices: [{ user_id: b.id, device_id: b1.deviceId }],
+    })
     expect(fake).toEqual({ ok: false, e: 'not_found' })
     // b 的一次性 KeyPackage 完好无损
     expect(await b1.call('secrets.keys', {})).toEqual({ ok: true, r: { count: 1, last_resort: true, device_id: b1.deviceId } })
@@ -111,13 +112,20 @@ describe('P0-2 & P1-5: 秘密聊天鉴权、单实例门禁与防自删锁死', 
     const chat1 = newSecretChatId(a.id, b.id)
     const chat2 = newSecretChatId(a.id, b.id)
     const [r1, r2] = await Promise.all([
-      a1.call('secrets.create', { chat_id: chat1, random_id: randomId(), welcome: b64('w1'), adds: [{ user_id: b.id, device_id: b1.deviceId }] }),
-      b1.call('secrets.create', { chat_id: chat2, random_id: randomId(), welcome: b64('w2'), adds: [{ user_id: a.id, device_id: a1.deviceId }] }),
+      a1.call('secrets.create', {
+        chat_id: chat1,
+        random_id: randomId(),
+        welcome: b64('w1'),
+        adds: [{ user_id: b.id, device_id: b1.deviceId }],
+      }),
+      b1.call('secrets.create', {
+        chat_id: chat2,
+        random_id: randomId(),
+        welcome: b64('w2'),
+        adds: [{ user_id: a.id, device_id: a1.deviceId }],
+      }),
     ])
-    const winners = [
-      ...(r1.ok ? [{ client: a1, chatId: chat1 }] : []),
-      ...(r2.ok ? [{ client: b1, chatId: chat2 }] : []),
-    ]
+    const winners = [...(r1.ok ? [{ client: a1, chatId: chat1 }] : []), ...(r2.ok ? [{ client: b1, chatId: chat2 }] : [])]
     expect(winners).toHaveLength(1)
 
     // 删除后槽位释放，可以重新创建
@@ -196,7 +204,12 @@ describe('P0-4: UserDO 跨 await 并发竞态修复', () => {
     ])
     expect(r1).toEqual({ ok: true, r: null })
     expect(r2).toEqual({ ok: true, r: null })
-    const row = await inUser(a.id, (o) => o.sql.one<{ contact: number; alias: string | null; blocked: number }>('SELECT contact, alias, blocked FROM relations WHERE user_id = ?', b.id))
+    const row = await inUser(a.id, (o) =>
+      o.sql.one<{ contact: number; alias: string | null; blocked: number }>(
+        'SELECT contact, alias, blocked FROM relations WHERE user_id = ?',
+        b.id,
+      ),
+    )
     expect(row).toEqual({ contact: 1, alias: 'New', blocked: 1 })
   })
 })

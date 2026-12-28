@@ -322,7 +322,11 @@ export class UserDO extends DurableObject<Env> {
            ip = excluded.ip, country = excluded.country, city = excluded.city
          WHERE excluded.last_active_at > devices.last_active_at
             OR excluded.ip IS NOT devices.ip OR excluded.country IS NOT devices.country OR excluded.city IS NOT devices.city`,
-        a.device_id, activity.online ? now : activity.last_active, a.ip, a.country, a.city,
+        a.device_id,
+        activity.online ? now : activity.last_active,
+        a.ip,
+        a.country,
+        a.city,
       )
     }
 
@@ -431,9 +435,7 @@ export class UserDO extends DurableObject<Env> {
 
   /** 输入中：只推给正在查看该会话的设备 */
   async onTyping(chatId: string, userId: string, action: TypingAction): Promise<void> {
-    const viewing = this.ctx
-      .getWebSockets()
-      .filter((ws) => (ws.deserializeAttachment() as Attachment).viewing.includes(chatId))
+    const viewing = this.ctx.getWebSockets().filter((ws) => (ws.deserializeAttachment() as Attachment).viewing.includes(chatId))
     this.emit(viewing, [{ type: 'typing', chat_id: chatId, user_id: userId, action }])
   }
 
@@ -485,7 +487,8 @@ export class UserDO extends DurableObject<Env> {
     'messages.send': async (me, { chat_id, random_id, text, entities, reply_to, preview }) => {
       const check = this.checkChat(chat_id, me.user_id)
       if (!check.ok) return check
-      if (!preview) return this.wrote(me, chat_id, await this.chat(chat_id).send(chat_id, me.user_id, random_id, { text, entities }, reply_to))
+      if (!preview)
+        return this.wrote(me, chat_id, await this.chat(chat_id).send(chat_id, me.user_id, random_id, { text, entities }, reply_to))
       if (!this.validPreview(me.user_id, text, preview)) return err('bad_request')
       if (this.blocksPeer(chat_id, me.user_id)) return err('blocked')
       const res = await this.sendObjects(previewKeys(preview), (onlyReplay) =>
@@ -592,7 +595,10 @@ export class UserDO extends DurableObject<Env> {
       if (!res.ok || res.r === null) return res as Result<null>
       const { message, chat, pinned } = res.r
       // 被置顶的消息与服务消息一起应用到自己的对话行，推给自己的所有设备
-      const events: FanoutEvent[] = [...(pinned ? [{ type: 'update_message' as const, message: pinned }] : []), { type: 'new_message', message }]
+      const events: FanoutEvent[] = [
+        ...(pinned ? [{ type: 'update_message' as const, message: pinned }] : []),
+        { type: 'new_message', message },
+      ]
       this.broadcast(this.applyEvents(chat_id, me.user_id, events, chat))
       return ok({ seq: message.seq, pts: message.pts, date: message.date })
     },
@@ -630,7 +636,10 @@ export class UserDO extends DurableObject<Env> {
       const row: DialogRow = { ...latest, last_read_seq: nextSeq, mentions: unreadMentions(latest.mentions, nextSeq), pts: ++this.userPts }
       this.sql.run(
         'UPDATE dialogs SET last_read_seq = ?, mentions = ?, pts = ? WHERE chat_id = ?',
-        row.last_read_seq, row.mentions, row.pts, chat_id,
+        row.last_read_seq,
+        row.mentions,
+        row.pts,
+        chat_id,
       )
       this.broadcast([{ k: 'user', pts: row.pts, ev: { type: 'dialog', dialog: toDialog(row) } }])
       return ok(null)
@@ -705,7 +714,9 @@ export class UserDO extends DurableObject<Env> {
         this.sql.run(
           `INSERT INTO settings (key, value, pts) VALUES (?, ?, ?)
            ON CONFLICT (key) DO UPDATE SET value = excluded.value, pts = excluded.pts`,
-          key, JSON.stringify(patch[key]), pts,
+          key,
+          JSON.stringify(patch[key]),
+          pts,
         )
       }
       this.broadcast([{ k: 'user', pts, ev: { type: 'settings', settings: this.settings() } }])
@@ -852,7 +863,14 @@ export class UserDO extends DurableObject<Env> {
         `INSERT INTO stickers (key, mime, w, h, size, thumbhash, added_at, removed, pts, random_id) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
          ON CONFLICT (key) DO UPDATE SET added_at = excluded.added_at, removed = 0, pts = excluded.pts,
            random_id = coalesce(excluded.random_id, stickers.random_id)`,
-        row.key, row.mime, row.w, row.h, row.size, row.thumbhash, row.added_at, pts,
+        row.key,
+        row.mime,
+        row.w,
+        row.h,
+        row.size,
+        row.thumbhash,
+        row.added_at,
+        pts,
         params.from === 'upload' ? (params.random_id ?? null) : null,
       )
       this.broadcast([{ k: 'user', pts, ev: { type: 'sticker', ...toStickerChange(row) } }])
@@ -886,7 +904,11 @@ export class UserDO extends DurableObject<Env> {
       const latest = this.relation(user_id)
       if (!latest.blocked) this.putRelation({ ...latest, blocked: true })
       if (this.watchers.delete(user_id)) {
-        this.ctx.waitUntil(this.env.USER.getByName(user_id).onPresence(me.user_id, { status: 'long' }).catch(() => {}))
+        this.ctx.waitUntil(
+          this.env.USER.getByName(user_id)
+            .onPresence(me.user_id, { status: 'long' })
+            .catch(() => {}),
+        )
       }
       return ok(null)
     },
@@ -1001,9 +1023,7 @@ export class UserDO extends DurableObject<Env> {
 
     'devices.revoke': async (me, { device_id }) => {
       if (device_id === me.device_id) return err('bad_request')
-      const res = await this.env.DIRECTORY.prepare('DELETE FROM session WHERE id = ? AND userId = ?')
-        .bind(device_id, me.user_id)
-        .run()
+      const res = await this.env.DIRECTORY.prepare('DELETE FROM session WHERE id = ? AND userId = ?').bind(device_id, me.user_id).run()
       if (res.meta.changes === 0) return err('not_found')
       this.revoke(me.user_id, [device_id])
       return ok(null)
@@ -1019,7 +1039,8 @@ export class UserDO extends DurableObject<Env> {
       this.sql.run(
         `INSERT INTO devices (id, last_active_at, push) VALUES (?, 0, ?)
          ON CONFLICT (id) DO UPDATE SET push = excluded.push WHERE devices.push IS NOT excluded.push`,
-        me.device_id, JSON.stringify(subscription),
+        me.device_id,
+        JSON.stringify(subscription),
       )
       return ok(null)
     },
@@ -1198,7 +1219,10 @@ export class UserDO extends DurableObject<Env> {
       for (const k of rows) {
         this.sql.run(
           'INSERT OR REPLACE INTO key_packages (device_id, ref, data, last_resort) VALUES (?, ?, ?, ?)',
-          me.device_id, k.ref, k.data, k.last,
+          me.device_id,
+          k.ref,
+          k.data,
+          k.last,
         )
       }
       if (before === 0 || replace) this.ctx.waitUntil(this.announceDevices(me.user_id))
@@ -1250,7 +1274,9 @@ export class UserDO extends DurableObject<Env> {
         const ids = devices.filter((d) => d.user_id === userId).map((d) => d.device_id)
         if (ids.length === 0) continue
         claimed.push(
-          ...(userId === me.user_id ? await this.claimKeyPackages(userId, ids) : await this.env.USER.getByName(userId).claimKeyPackages(userId, ids)),
+          ...(userId === me.user_id
+            ? await this.claimKeyPackages(userId, ids)
+            : await this.env.USER.getByName(userId).claimKeyPackages(userId, ids)),
         )
       }
       return ok({ key_packages: claimed })
@@ -1331,9 +1357,7 @@ export class UserDO extends DurableObject<Env> {
       .bind(selfId, new Date().toISOString())
       .all<{ id: string }>()
     const alive = new Set(results.map((r) => r.id))
-    const revoked = new Set(
-      this.sql.all<{ id: string }>('SELECT id FROM devices WHERE revoked_at IS NOT NULL').map((r) => r.id),
-    )
+    const revoked = new Set(this.sql.all<{ id: string }>('SELECT id FROM devices WHERE revoked_at IS NOT NULL').map((r) => r.id))
     const live = ids.filter((id) => alive.has(id) && !revoked.has(id))
     for (const id of ids) if (!live.includes(id)) this.sql.run('DELETE FROM key_packages WHERE device_id = ?', id)
     return live.sort()
@@ -1410,7 +1434,8 @@ export class UserDO extends DurableObject<Env> {
       this.sql.run(
         `INSERT INTO devices (id, last_active_at, revoked_at) VALUES (?, 0, ?)
          ON CONFLICT (id) DO UPDATE SET revoked_at = excluded.revoked_at, push = NULL`,
-        id, now,
+        id,
+        now,
       )
       for (const ws of this.ctx.getWebSockets(id)) {
         try {
@@ -1505,7 +1530,10 @@ export class UserDO extends DurableObject<Env> {
     const sockets = this.ctx.getWebSockets()
     const here = device ? this.ctx.getWebSockets(device) : []
     this.emit(here, [{ type: 'group_call', chat_id: chatId, call, mine: true }])
-    this.emit(sockets.filter((ws) => !here.includes(ws)), [{ type: 'group_call', chat_id: chatId, call, mine: false }])
+    this.emit(
+      sockets.filter((ws) => !here.includes(ws)),
+      [{ type: 'group_call', chat_id: chatId, call, mine: false }],
+    )
   }
 
   /** 由对方的 UserDO 调用：信令只推给本端通话所在的设备；返回是否送到 */
@@ -1536,7 +1564,11 @@ export class UserDO extends DurableObject<Env> {
       "INSERT INTO meta (key, value) VALUES ('ring_pushed', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
       call.call_id,
     )
-    await pushTo(this.sql, this.sendPush, devices, payload, { ttl: RING_TIMEOUT_MS / 1000, urgency: 'high', topic: await pushTopic(call.chat_id) })
+    await pushTo(this.sql, this.sendPush, devices, payload, {
+      ttl: RING_TIMEOUT_MS / 1000,
+      urgency: 'high',
+      topic: await pushTopic(call.chat_id),
+    })
   }
 
   /** 写对话行里用户私有的状态（1 行写入）并推给自己的所有设备 */
@@ -1548,7 +1580,13 @@ export class UserDO extends DurableObject<Env> {
   private writeDialogState(row: DialogRow): Update {
     this.sql.run(
       'UPDATE dialogs SET status = ?, pinned_rank = ?, muted_until = ?, draft = ?, mentions = ?, pts = ? WHERE chat_id = ?',
-      row.status, row.pinned_rank, row.muted_until, row.draft, row.mentions, row.pts, row.chat_id,
+      row.status,
+      row.pinned_rank,
+      row.muted_until,
+      row.draft,
+      row.mentions,
+      row.pts,
+      row.chat_id,
     )
     return { k: 'user', pts: row.pts, ev: { type: 'dialog', dialog: toDialog(row) } }
   }
@@ -1625,7 +1663,11 @@ export class UserDO extends DurableObject<Env> {
       `INSERT INTO relations (user_id, contact, alias, blocked, pts) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (user_id) DO UPDATE SET
          contact = excluded.contact, alias = excluded.alias, blocked = excluded.blocked, pts = excluded.pts`,
-      rel.user_id, Number(rel.contact), rel.alias, Number(rel.blocked), pts,
+      rel.user_id,
+      Number(rel.contact),
+      rel.alias,
+      Number(rel.blocked),
+      pts,
     )
     this.broadcast([{ k: 'user', pts, ev: { type: 'relation', relation: rel } }])
   }
@@ -1704,13 +1746,18 @@ export class UserDO extends DurableObject<Env> {
     // 静音的对话只推提及我的新消息，撤回、编辑的静默替换也不推
     // 推过来电通知的，通话记录不推送时（接听、拒绝，或静音的对话里的未接来电）静默替换掉它，免得"来电"一直留在通知中心里
     const ring = ringRecord(this.sql, events, selfId)
-    const pick = pickPush(events, dialog, appliedPts, selfId, preview, dialog.muted_until > now) ?? (ring && { message: ring, silent: true })
+    const pick =
+      pickPush(events, dialog, appliedPts, selfId, preview, dialog.muted_until > now) ?? (ring && { message: ring, silent: true })
     if (!pick) return
     const { devices, names } = await fetchPushContext(this.sql, this.env, selfId, mentionedUsers(pick.message), now)
     if (devices.length === 0) return
     const { title, body } = renderNotification(pick.message, chat, selfId, names, preview)
     const payload: PushPayload = { chat_id: chatId, seq: pick.message.seq, title, body, badge: unreadTotal(this.sql), silent: pick.silent }
-    await pushTo(this.sql, this.sendPush, devices, payload, { ttl: PUSH_TTL_S, urgency: pick.silent ? 'normal' : 'high', topic: await pushTopic(chatId) })
+    await pushTo(this.sql, this.sendPush, devices, payload, {
+      ttl: PUSH_TTL_S,
+      urgency: pick.silent ? 'normal' : 'high',
+      topic: await pushTopic(chatId),
+    })
   }
 
   /**
@@ -1791,7 +1838,16 @@ export class UserDO extends DurableObject<Env> {
       // 群组通话结束时通话记录被改写：加入过的人记进最近通话
       if (ev.type === 'update_message' && m.kind === 'service' && m.action.type === 'group_call' && m.action.joined?.includes(selfId)) {
         const { call_id, duration = 0 } = m.action
-        calls.push({ call_id, chat_id: chatId, seq: m.seq, peer_id: m.sender_id, caller_id: m.sender_id, result: 'ended', duration, date: m.date + duration * 1000 })
+        calls.push({
+          call_id,
+          chat_id: chatId,
+          seq: m.seq,
+          peer_id: m.sender_id,
+          caller_id: m.sender_id,
+          result: 'ended',
+          duration,
+          date: m.date + duration * 1000,
+        })
       }
       if (ev.type === 'update_message' && m.pts > chatPts && m.seq >= topSeq) {
         const next = JSON.stringify(toPreview(m))
@@ -1832,8 +1888,18 @@ export class UserDO extends DurableObject<Env> {
          top_seq = excluded.top_seq, top_preview = excluded.top_preview,
          chat_pts = excluded.chat_pts, last_read_seq = excluded.last_read_seq, peer_read_seq = excluded.peer_read_seq,
          draft = excluded.draft, mentions = excluded.mentions`,
-      row.chat_id, row.kind, row.title, row.status, row.pts, row.top_seq, row.top_preview, row.chat_pts, row.last_read_seq,
-      row.peer_read_seq, row.draft, row.mentions,
+      row.chat_id,
+      row.kind,
+      row.title,
+      row.status,
+      row.pts,
+      row.top_seq,
+      row.top_preview,
+      row.chat_pts,
+      row.last_read_seq,
+      row.peer_read_seq,
+      row.draft,
+      row.mentions,
     )
     return [...pushes, ...callUpdates, { k: 'user', pts: row.pts, ev: { type: 'dialog', dialog: toDialog(row) } }]
   }
@@ -1849,7 +1915,15 @@ export class UserDO extends DurableObject<Env> {
       const pts = ++this.userPts
       this.sql.run(
         'INSERT INTO calls (call_id, chat_id, seq, peer_id, caller_id, result, duration, date, pts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        call.call_id, call.chat_id, call.seq, call.peer_id, call.caller_id, call.result, call.duration, call.date, pts,
+        call.call_id,
+        call.chat_id,
+        call.seq,
+        call.peer_id,
+        call.caller_id,
+        call.result,
+        call.duration,
+        call.date,
+        pts,
       )
       updates.push({ k: 'user', pts, ev: { type: 'call', call } })
     }

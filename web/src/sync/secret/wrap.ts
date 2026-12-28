@@ -28,10 +28,11 @@ async function loadKey(): Promise<CryptoKey> {
   }
 }
 
-const wrapKey = () => (key ??= loadKey().catch((e: unknown) => {
-  key = null
-  throw e
-}))
+const wrapKey = () =>
+  (key ??= loadKey().catch((e: unknown) => {
+    key = null
+    throw e
+  }))
 
 /** iv（12 字节）| 密文 */
 export async function wrap(bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> {

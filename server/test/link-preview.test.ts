@@ -8,8 +8,7 @@ import { chatWrites, connect, createUser, eventually, inUser, login, randomId, s
 const PREFIX = 'test/'
 const URL_TEXT = 'https://example.com/article'
 
-const newMessages = (updates: Update[]) =>
-  updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
+const newMessages = (updates: Update[]) => updates.flatMap((u) => (u.k === 'chat' && u.ev.type === 'new_message' ? [u.ev.message] : []))
 
 /** 卡片图片的待发键 */
 const photoKey = (userId: string) => `${PREFIX}p/${userId}/${'L'.repeat(22)}/link.webp`
@@ -40,7 +39,12 @@ describe('messages.send 带链接预览', () => {
     await eventually(async () => expect(await env.MEDIA.head(photoKey(a.id))).toBeNull())
 
     // 没抓到也是一张卡片：只有域名
-    await ca.call('messages.send', { chat_id: chatId, random_id: randomId(), text: 'http://example.com', preview: { type: 'web', title: null } })
+    await ca.call('messages.send', {
+      chat_id: chatId,
+      random_id: randomId(),
+      text: 'http://example.com',
+      preview: { type: 'web', title: null },
+    })
     await eventually(() => expect(newMessages(cb.updates).at(-1)).toMatchObject({ preview: { type: 'web', title: null } }))
   })
 

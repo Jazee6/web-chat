@@ -30,8 +30,7 @@ export function VoiceMessage({ chatId, seq, senderId, voice }: { chatId: string;
   const me = useMe()
   const player = usePlayer()
   const current = isCurrent(player, chatId, seq)
-  const unplayed =
-    (useLiveQuery<{ unplayed: number }>(IS_UNPLAYED_SQL, [chatId, seq, me.id], [topics.chat(chatId)])?.length ?? 0) > 0
+  const unplayed = (useLiveQuery<{ unplayed: number }>(IS_UNPLAYED_SQL, [chatId, seq, me.id], [topics.chat(chatId)])?.length ?? 0) > 0
   const mine = senderId === me.id
 
   const onPlay = () => {

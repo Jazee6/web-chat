@@ -394,9 +394,7 @@ export type LinkPhoto = { key: string; w: number; h: number; thumbhash: string }
  * web：网页的标题与图片，都没有表示没抓到（显示链接图标与域名）；invite：本站邀请链接，记下发送时的群名与人数。
  * 卡片上的域名总是在显示时从正文里的链接算出，点击打开的也总是正文
  */
-export type LinkPreview =
-  | { type: 'web'; title: string | null; photo?: LinkPhoto }
-  | { type: 'invite'; title: string; member_count: number }
+export type LinkPreview = { type: 'web'; title: string | null; photo?: LinkPhoto } | { type: 'invite'; title: string; member_count: number }
 
 /** 转发来源：最初的发送者与发送时间，多次转发也不变 */
 export type ForwardFrom = { user_id: string; date: number }
@@ -486,10 +484,7 @@ export type Dialog = {
  * 对方隐藏了最后上线时间（或自己隐藏了，对等）时只给出大致范围：
  * recently（3 天内，含在线）、week（一周内）、month（一月内）、long（更早）
  */
-export type Presence =
-  | { status: 'online' }
-  | { status: 'offline'; last_seen: number }
-  | { status: 'recently' | 'week' | 'month' | 'long' }
+export type Presence = { status: 'online' } | { status: 'offline'; last_seen: number } | { status: 'recently' | 'week' | 'month' | 'long' }
 
 // ---------- 账号设置 ----------
 
@@ -596,7 +591,10 @@ const GROUP_CHAT_ID = /^g:[A-Za-z0-9_-]{22}$/
 
 /** 字节数组编码为无填充 base64url */
 export function toBase64Url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '')
 }
 
 /** 16 字节随机数的 base64url（22 个字符） */
@@ -654,13 +652,21 @@ const UserIds = v.pipe(v.array(UserId), v.minLength(1), v.maxLength(MAX_GROUP_ME
 /** 对象键的格式与归属由服务端另行校验 */
 const MediaKey = v.pipe(v.string(), v.minLength(1), v.maxLength(512))
 const MediaSize = v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(MAX_MEDIA_BYTES))
-const SealedSize = v.pipe(v.number(), v.safeInteger(), v.minValue(SEALED_MEDIA_OVERHEAD + 1), v.maxValue(MAX_MEDIA_BYTES + SEALED_MEDIA_OVERHEAD))
+const SealedSize = v.pipe(
+  v.number(),
+  v.safeInteger(),
+  v.minValue(SEALED_MEDIA_OVERHEAD + 1),
+  v.maxValue(MAX_MEDIA_BYTES + SEALED_MEDIA_OVERHEAD),
+)
 /** GIF 原样上传，尺寸可能超过 PHOTO_SIZE */
 const Dimension = v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(16384))
 const FileName = v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_FILE_NAME_LENGTH))
 const Mime = v.pipe(v.string(), v.maxLength(127), v.regex(/^[\w.+-]+\/[\w.+-]+$/))
 
-const SecretChatId = v.pipe(v.string(), v.check((id) => parseSecretChatId(id) !== null))
+const SecretChatId = v.pipe(
+  v.string(),
+  v.check((id) => parseSecretChatId(id) !== null),
+)
 const Base64 = (max: number) => v.pipe(v.string(), v.minLength(1), v.maxLength(max), v.base64())
 const Cipher = Base64(MAX_CIPHER_LENGTH)
 const Epoch = v.pipe(v.number(), v.safeInteger(), v.minValue(1))
@@ -730,7 +736,10 @@ const StickerSchema = v.object({
 /** 加密媒体对象的密钥：AES-256-GCM，32 字节的 base64 */
 const MediaSecret = v.pipe(v.string(), v.length(44), v.base64())
 /** 消息里的对象键都是发送后的键 */
-const SentMediaKey = v.pipe(MediaKey, v.check((key) => key.split('/').at(-4) === 'm'))
+const SentMediaKey = v.pipe(
+  MediaKey,
+  v.check((key) => key.split('/').at(-4) === 'm'),
+)
 const sealed = { key: SentMediaKey, secret: MediaSecret }
 
 /**
@@ -935,9 +944,7 @@ export const methodParams = {
     chat_id: ChatId,
     pinned: v.optional(v.boolean()),
     muted_until: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
-    draft: v.optional(
-      v.nullable(v.object({ text: v.pipe(v.string(), v.maxLength(MAX_TEXT_LENGTH)), reply_to: v.nullable(Seq) })),
-    ),
+    draft: v.optional(v.nullable(v.object({ text: v.pipe(v.string(), v.maxLength(MAX_TEXT_LENGTH)), reply_to: v.nullable(Seq) }))),
   }),
   'devices.list': v.object({}),
   /** 移除一台其他设备；本机用退出登录 */
@@ -1166,7 +1173,8 @@ export type MethodResults = {
 }
 
 /** 拉取的一路媒体：track 为它在 SFU 上的名字，mid 为本端接收它的收发器 */
-export type PulledTrack = { user_id: string; slot: CallSlot; track: string; mid: string } | { user_id: string; slot: CallSlot; error: 'gone' }
+export type PulledTrack =
+  { user_id: string; slot: CallSlot; track: string; mid: string } | { user_id: string; slot: CallSlot; error: 'gone' }
 
 export type ErrorCode =
   | 'bad_request'
@@ -1265,9 +1273,7 @@ export type LinkMeta = { title: string | null; image: string | null }
  * update_message：消息被编辑、撤回、回应、置顶或取消置顶，message 为变更后的完整消息。
  * mentioned：群组新消息提及的人（含被回复的人，不含发送者），成员的 UserDO 据此记未读提及
  */
-export type ChatEvent =
-  | { type: 'new_message'; message: Message; mentioned?: string[] }
-  | { type: 'update_message'; message: Message }
+export type ChatEvent = { type: 'new_message'; message: Message; mentioned?: string[] } | { type: 'update_message'; message: Message }
 export type UserEvent =
   | { type: 'dialog'; dialog: Dialog }
   | { type: 'settings'; settings: Settings }
@@ -1276,8 +1282,7 @@ export type UserEvent =
   | ({ type: 'sticker' } & StickerChange)
 
 export type Update =
-  | { k: 'chat'; chat_id: string; pts: number; pts_count: number; ev: ChatEvent }
-  | { k: 'user'; pts: number; ev: UserEvent }
+  { k: 'chat'; chat_id: string; pts: number; pts_count: number; ev: ChatEvent } | { k: 'user'; pts: number; ev: UserEvent }
 
 // ---------- 瞬时事件 ----------
 

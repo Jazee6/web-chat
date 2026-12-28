@@ -22,7 +22,6 @@ export type SecretReaction = { emoji: ReactionEmoji }
 /** 密文的用途 */
 export type Binding = { kind: 'message' } | { kind: 'edit'; seq: number } | { kind: 'react'; seq: number }
 
-
 /** 只读头部：纪元与叶子序号；格式不对返回 null */
 export function header(cipher: string): { epoch: number; leaf: number } | null {
   try {

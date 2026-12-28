@@ -16,13 +16,13 @@
   "assets": {
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/en", "/.well-known/*", "/api/*", "/ws"]
+    "run_worker_first": ["/", "/en", "/.well-known/*", "/api/*", "/ws"],
   },
   "durable_objects": {
     "bindings": [
       { "name": "USER", "class_name": "UserDO" },
-      { "name": "CHAT", "class_name": "ChatDO" }
-    ]
+      { "name": "CHAT", "class_name": "ChatDO" },
+    ],
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO", "ChatDO"] }],
   // 不写 database_id：按钮部署与 wrangler deploy 都会自动创建
@@ -45,7 +45,7 @@
     // 对象键前缀：与开发环境共用一个桶时，开发环境在 .dev.vars 中设为 dev/（30 天后自动删除）
     "MEDIA_KEY_PREFIX": "",
     // 可选：Web Push 的 VAPID 公钥，与机密 VAPID_PRIVATE_KEY 成对；留空则不提供推送通知
-    "VAPID_PUBLIC_KEY": ""
+    "VAPID_PUBLIC_KEY": "",
   },
   "observability": { "enabled": true },
   "env": {
@@ -58,8 +58,8 @@
       "durable_objects": {
         "bindings": [
           { "name": "USER", "class_name": "UserDO" },
-          { "name": "CHAT", "class_name": "ChatDO" }
-        ]
+          { "name": "CHAT", "class_name": "ChatDO" },
+        ],
       },
       "migrations": [{ "tag": "v1", "new_sqlite_classes": ["UserDO", "ChatDO"] }],
       "d1_databases": [
@@ -67,8 +67,8 @@
           "binding": "DIRECTORY",
           "database_name": "web-chat-directory",
           "database_id": "d084a21d-efed-4784-b69f-cbecf8537ea9",
-          "migrations_dir": "server/migrations"
-        }
+          "migrations_dir": "server/migrations",
+        },
       ],
       "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "web-chat" }],
       "vars": {
@@ -81,8 +81,8 @@
         // 开发与生产共用一个桶，见 docs/architecture/05-media.md § 分发
         "MEDIA_ORIGIN": "https://r2.chat.vuiki.com",
         "MEDIA_KEY_PREFIX": "",
-        "VAPID_PUBLIC_KEY": "BKQwcINEBruDbVIkGrLbLhfvB50UJB5B4TIZAhYpirVUUOIhclD5KhcsXlXKIFchgn1wS1R5flE1k18t1lVxcJY"
-      }
-    }
-  }
+        "VAPID_PUBLIC_KEY": "BKQwcINEBruDbVIkGrLbLhfvB50UJB5B4TIZAhYpirVUUOIhclD5KhcsXlXKIFchgn1wS1R5flE1k18t1lVxcJY",
+      },
+    },
+  },
 }

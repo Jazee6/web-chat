@@ -1,7 +1,17 @@
 // 摄像头：按本机偏好取选定的摄像头，没选过时用前置。开着时跟着走：换了选择、选定的摄像头插回来、当前的被拔掉，
 // 都换成新的流交给 onStream。换之前先关掉旧的（手机上同时只能开一个摄像头）
 import { avPreferences, onAvPreferences, setAvPreference } from './preferences'
-import { avDevices, deviceConstraint, deviceKey, deviceKeyPresent, isMirrored, onAvDevices, refreshAvDevices, trackIsOn, wantedDevice } from './devices'
+import {
+  avDevices,
+  deviceConstraint,
+  deviceKey,
+  deviceKeyPresent,
+  isMirrored,
+  onAvDevices,
+  refreshAvDevices,
+  trackIsOn,
+  wantedDevice,
+} from './devices'
 
 /** 因为轨道结束而连续重取的上限，与取到后用满多久算稳定 */
 const MAX_ENDED_RETRIES = 3
@@ -49,7 +59,6 @@ export class Camera {
   get track(): MediaStreamTrack {
     return this.stream.getVideoTracks()[0]!
   }
-
 
   /** 前后摄像头互换（手机），换到的那个记为选定的摄像头 */
   flip() {

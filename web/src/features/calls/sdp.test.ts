@@ -20,7 +20,16 @@ describe('repairSdp', () => {
       'a=recvonly',
     )
     expect(repairSdp(input)).toBe(
-      sdp('v=0', 'm=video 9 UDP/TLS/RTP/SAVPF 96 35', 'a=mid:1', 'a=rtpmap:96 VP8/90000', 'a=rtcp-fb:96 nack', 'a=rtpmap:35 rtx/90000', 'a=fmtp:35 apt=96', 'a=recvonly'),
+      sdp(
+        'v=0',
+        'm=video 9 UDP/TLS/RTP/SAVPF 96 35',
+        'a=mid:1',
+        'a=rtpmap:96 VP8/90000',
+        'a=rtcp-fb:96 nack',
+        'a=rtpmap:35 rtx/90000',
+        'a=fmtp:35 apt=96',
+        'a=recvonly',
+      ),
     )
   })
 

@@ -9,7 +9,15 @@ describe('linkOnly', () => {
   })
 
   test('anything else is not a link-only message', () => {
-    for (const text of ['', 'example.com', 'see https://example.com', 'https://a.com https://b.com', 'ftp://example.com', 'https://', 'javascript:alert(1)']) {
+    for (const text of [
+      '',
+      'example.com',
+      'see https://example.com',
+      'https://a.com https://b.com',
+      'ftp://example.com',
+      'https://',
+      'javascript:alert(1)',
+    ]) {
       expect(linkOnly(text), text).toBeNull()
     }
   })

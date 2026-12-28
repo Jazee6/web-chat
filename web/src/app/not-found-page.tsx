@@ -13,7 +13,9 @@ export function NotFoundPage() {
           <EmptyMedia variant="icon">
             <CompassIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={1}>Page not found</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={1}>
+            Page not found
+          </EmptyTitle>
           <EmptyDescription>This link doesn’t lead anywhere. Check the address, or go back to your chats.</EmptyDescription>
         </EmptyHeader>
         <EmptyContent>

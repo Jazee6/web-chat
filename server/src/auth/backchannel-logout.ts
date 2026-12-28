@@ -80,7 +80,10 @@ export const backchannelLogout = new Hono<{ Bindings: Env }>().post('/backchanne
 
   const devices = Map.groupBy(await endSessions(c.env.DIRECTORY, claims), (s) => s.userId)
   for (const [userId, sessions] of devices) {
-    await c.env.USER.getByName(userId).onSessionsEnded(userId, sessions.map((s) => s.id))
+    await c.env.USER.getByName(userId).onSessionsEnded(
+      userId,
+      sessions.map((s) => s.id),
+    )
   }
   return c.body(null, 204)
 })
@@ -92,6 +95,8 @@ export const backchannelLogout = new Hono<{ Bindings: Env }>().post('/backchanne
 backchannelLogout.get('/ended-by-idp/:deviceId', async (c) => {
   c.header('Cache-Control', 'no-store')
   const id = c.req.param('deviceId')
-  const row = await c.env.DIRECTORY.prepare('SELECT 1 FROM session WHERE id = ? AND token = ?').bind(id, ENDED + id).first()
+  const row = await c.env.DIRECTORY.prepare('SELECT 1 FROM session WHERE id = ? AND token = ?')
+    .bind(id, ENDED + id)
+    .first()
   return c.json({ ended: row !== null })
 })

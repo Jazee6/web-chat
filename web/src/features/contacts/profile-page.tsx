@@ -67,7 +67,9 @@ export function ProfilePage({ userId }: { userId: string }) {
             <EmptyMedia variant="icon">
               <UserXIcon />
             </EmptyMedia>
-            <EmptyTitle role="heading" aria-level={2}>That’s you</EmptyTitle>
+            <EmptyTitle role="heading" aria-level={2}>
+              That’s you
+            </EmptyTitle>
             <EmptyDescription>Your own profile comes from your sign-in provider.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
@@ -125,7 +127,9 @@ function ProfileEmpty({ title, description }: { title: string; description: stri
         <EmptyMedia variant="icon">
           <UserXIcon />
         </EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>{title}</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={2}>
+          {title}
+        </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
@@ -149,7 +153,13 @@ function BackButton({ chatId }: { chatId: string }) {
     )
   }
   return (
-    <Button variant="ghost" size="icon-sm" aria-label="Back to chat" nativeButton={false} render={<Link to="/c/$chatId" params={{ chatId }} />}>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Back to chat"
+      nativeButton={false}
+      render={<Link to="/c/$chatId" params={{ chatId }} />}
+    >
       <ArrowLeftIcon />
     </Button>
   )
@@ -371,8 +381,7 @@ export function BlockButton({ userId, name, blocked }: { userId: string; name: s
         <AlertDialogHeader>
           <AlertDialogTitle>Block {name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            They won’t be able to message or call you, add you to groups, or see when you’re online. Groups you’re both in aren’t
-            affected.
+            They won’t be able to message or call you, add you to groups, or see when you’re online. Groups you’re both in aren’t affected.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

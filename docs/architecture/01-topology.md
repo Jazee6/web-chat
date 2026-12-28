@@ -2,21 +2,21 @@
 
 ## 产品选型
 
-| 需求 | 选用 | 不选 / 推迟 | 理由 |
-| --- | --- | --- | --- |
-| SPA 托管 | Workers Static Assets | Pages | 与 API 同一个 Worker 部署；静态资源请求免费且不限量 |
-| HTTP API | Worker + Hono | — | 已安装；只处理登录、上传签名、WebSocket 升级等少量请求 |
-| 实时连接 | Durable Object WebSocket Hibernation | 普通 WebSocket、Cap'n Web 长会话 | 免费额度只有 13,000 GB-s/天，按 128MB 计算，相当于**全账号每天约 29 个 DO·小时**的活跃时长。不休眠的连接会迅速耗尽（[ADR-0003](../adr/0003-single-hibernating-websocket.md)） |
-| 会话状态 / 消息 | `ChatDO`（SQLite 后端） | D1 存消息 | 单线程 Actor 天然解决序号分配与并发问题；免费账号每个对象 1GB |
-| 用户状态 / 对话列表 | `UserDO`（SQLite 后端） | D1、KV | 按用户隔离，同时也是 WebSocket 的落点 |
-| 身份 | better-auth 1.7.x（Generic OAuth → 自建 IdP）+ D1 | Passkey、自研令牌、KV 会话 | 身份由可信 IdP 提供，5 个必要参数来自环境变量；better-auth 原生支持 D1（[06](./06-auth-and-security.md)） |
-| 全局查找 | D1 | 单例 DO、KV | 用户资料、用户名唯一约束；D1 支持读副本 |
-| 媒体 | R2（绑定自定义域名，公开读） | Cloudflare Images 存储 | Images 存储是付费功能，免费转换额度只有 5,000 次/月，因此缩略图由客户端生成 |
-| 异步长任务 | Workflows（计划中，尚未绑定；用于账号删除、会话解散等级联清理） | Queues 用于热路径 | Queues 免费额度只有 10,000 次操作/天，不进消息热路径 |
-| 定时任务 | DO Alarm（定时消息、自毁消息、扇出重试） | Cron Triggers | 每个对象独立计时，不需要全局扫描 |
-| 通话（第三阶段） | Realtime SFU + TURN | 自建信令服务器 | 免费 1,000 GB/月出站流量；信令复用现有 WebSocket |
-| 机器翻译 / 摘要（可选） | Workers AI | — | 可选功能，不进核心路径 |
-| 缓存 | Cache API（链接预览等） | KV | KV 免费额度只有 1,000 次写/天 |
+| 需求                    | 选用                                                            | 不选 / 推迟                      | 理由                                                                                                                                                                          |
+| ----------------------- | --------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SPA 托管                | Workers Static Assets                                           | Pages                            | 与 API 同一个 Worker 部署；静态资源请求免费且不限量                                                                                                                           |
+| HTTP API                | Worker + Hono                                                   | —                                | 已安装；只处理登录、上传签名、WebSocket 升级等少量请求                                                                                                                        |
+| 实时连接                | Durable Object WebSocket Hibernation                            | 普通 WebSocket、Cap'n Web 长会话 | 免费额度只有 13,000 GB-s/天，按 128MB 计算，相当于**全账号每天约 29 个 DO·小时**的活跃时长。不休眠的连接会迅速耗尽（[ADR-0003](../adr/0003-single-hibernating-websocket.md)） |
+| 会话状态 / 消息         | `ChatDO`（SQLite 后端）                                         | D1 存消息                        | 单线程 Actor 天然解决序号分配与并发问题；免费账号每个对象 1GB                                                                                                                 |
+| 用户状态 / 对话列表     | `UserDO`（SQLite 后端）                                         | D1、KV                           | 按用户隔离，同时也是 WebSocket 的落点                                                                                                                                         |
+| 身份                    | better-auth 1.7.x（Generic OAuth → 自建 IdP）+ D1               | Passkey、自研令牌、KV 会话       | 身份由可信 IdP 提供，5 个必要参数来自环境变量；better-auth 原生支持 D1（[06](./06-auth-and-security.md)）                                                                     |
+| 全局查找                | D1                                                              | 单例 DO、KV                      | 用户资料、用户名唯一约束；D1 支持读副本                                                                                                                                       |
+| 媒体                    | R2（绑定自定义域名，公开读）                                    | Cloudflare Images 存储           | Images 存储是付费功能，免费转换额度只有 5,000 次/月，因此缩略图由客户端生成                                                                                                   |
+| 异步长任务              | Workflows（计划中，尚未绑定；用于账号删除、会话解散等级联清理） | Queues 用于热路径                | Queues 免费额度只有 10,000 次操作/天，不进消息热路径                                                                                                                          |
+| 定时任务                | DO Alarm（定时消息、自毁消息、扇出重试）                        | Cron Triggers                    | 每个对象独立计时，不需要全局扫描                                                                                                                                              |
+| 通话（第三阶段）        | Realtime SFU + TURN                                             | 自建信令服务器                   | 免费 1,000 GB/月出站流量；信令复用现有 WebSocket                                                                                                                              |
+| 机器翻译 / 摘要（可选） | Workers AI                                                      | —                                | 可选功能，不进核心路径                                                                                                                                                        |
+| 缓存                    | Cache API（链接预览等）                                         | KV                               | KV 免费额度只有 1,000 次写/天                                                                                                                                                 |
 
 **明确不用 KV 存会话或消息状态**：写入额度太低。
 
@@ -75,12 +75,12 @@ flowchart LR
 
 ## 会话 ID 设计
 
-| 类型 | ID 形式 | 说明 |
-| --- | --- | --- |
-| 私聊 | `p:{小uid}:{大uid}` | 由两个用户 ID 确定性生成，不需要查目录，也不会因竞态重复创建 |
-| 群组 | `g:{128bit base64url}` | 随机；上限 20 人 |
-| 秘密聊天 | `s:{小uid}:{大uid}:{128bit base64url}` | 一对一端到端加密（MLS）；双方同时最多一个 |
-| 用户 | better-auth 的 `user.id` | 首次通过 IdP 登录时生成 |
+| 类型     | ID 形式                                | 说明                                                         |
+| -------- | -------------------------------------- | ------------------------------------------------------------ |
+| 私聊     | `p:{小uid}:{大uid}`                    | 由两个用户 ID 确定性生成，不需要查目录，也不会因竞态重复创建 |
+| 群组     | `g:{128bit base64url}`                 | 随机；上限 20 人                                             |
+| 秘密聊天 | `s:{小uid}:{大uid}:{128bit base64url}` | 一对一端到端加密（MLS）；双方同时最多一个                    |
+| 用户     | better-auth 的 `user.id`               | 首次通过 IdP 登录时生成                                      |
 
 所有 DO 统一用 `env.X.getByName(id)` 定位。
 

@@ -78,9 +78,7 @@ export function GlobalSearchResults({ terms }: { terms: string[] }) {
   if (messages !== undefined && messages !== shown) setShown(messages)
 
   if (!chats || !contacts || !shown) {
-    return (
-      <MenuListSkeleton />
-    )
+    return <MenuListSkeleton />
   }
 
   if (chats.length === 0 && contacts.length === 0 && shown.length === 0) {
@@ -90,7 +88,9 @@ export function GlobalSearchResults({ terms }: { terms: string[] }) {
           <EmptyMedia variant="icon">
             <SearchIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={2}>No results</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={2}>
+            No results
+          </EmptyTitle>
           <EmptyDescription>
             Only messages on this device are searched. To search older messages in a chat, open it and search there.
           </EmptyDescription>

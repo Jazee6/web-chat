@@ -40,14 +40,24 @@ function text(seq: number, body: string, pts = seq, chatId = CHAT): Extract<Mess
 
 function file(seq: number, name: string): Message {
   return {
-    chat_id: CHAT, seq, pts: seq, sender_id: 'u1', date: seq * 1000, kind: 'media',
+    chat_id: CHAT,
+    seq,
+    pts: seq,
+    sender_id: 'u1',
+    date: seq * 1000,
+    kind: 'media',
     media: [{ type: 'file', key: 'k', name, mime: 'application/pdf', size: 1 }],
   }
 }
 
 function album(seq: number): Message {
   return {
-    chat_id: CHAT, seq, pts: seq, sender_id: 'u1', date: seq * 1000, kind: 'media',
+    chat_id: CHAT,
+    seq,
+    pts: seq,
+    sender_id: 'u1',
+    date: seq * 1000,
+    kind: 'media',
     media: [{ type: 'photo', key: 'k', preview_key: 'p', w: 1, h: 1, size: 1, thumbhash: '' }],
   }
 }
@@ -106,7 +116,9 @@ describe('index maintenance', () => {
   })
 
   test('messages confirmed from the outbox are indexed', () => {
-    store.tx(() => store.addOutbox([{ random_id: 7, chat_id: CHAT, reply_to: null, kind: 'text', text: 'sent from here', entities: null, link: null }]))
+    store.tx(() =>
+      store.addOutbox([{ random_id: 7, chat_id: CHAT, reply_to: null, kind: 'text', text: 'sent from here', entities: null, link: null }]),
+    )
     const row = store.outboxRow(7)!
     store.confirmOutbox(row, { seq: 1, pts: 1, date: 1000 }, null)
     expect(search('from here')).toEqual([1])
@@ -140,7 +152,12 @@ describe('index maintenance', () => {
 
 describe('messageSearch', () => {
   beforeEach(() => {
-    store.putMessages(CHAT, [text(1, '今天天气很好'), text(2, 'Hello World'), text(3, '50% off_sale today'), text(4, 'a "quoted" -x* word:')])
+    store.putMessages(CHAT, [
+      text(1, '今天天气很好'),
+      text(2, 'Hello World'),
+      text(3, '50% off_sale today'),
+      text(4, 'a "quoted" -x* word:'),
+    ])
     store.putMessages(OTHER, [text(1, 'hello from the other chat', 1, OTHER)])
   })
 
@@ -216,9 +233,7 @@ describe('aliases', () => {
 
   const names = (terms: string[]) => {
     const filter = dialogNameFilter(terms)
-    return store
-      .query(`${DIALOGS_FROM} WHERE ${filter.sql} ${DIALOGS_ORDER}`, filter.params)
-      .map((r) => r.name)
+    return store.query(`${DIALOGS_FROM} WHERE ${filter.sql} ${DIALOGS_ORDER}`, filter.params).map((r) => r.name)
   }
 
   test('private chats show the alias and match both it and the peer’s own name', () => {

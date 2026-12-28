@@ -117,13 +117,15 @@ export function renderLlmsFull(llms: string): string {
   const zh = COPY.zh
   const list = (items: { title: string; body: string }[]) => items.map((i) => `- **${i.title}**: ${i.body}`).join('\n')
   const faq = (items: { q: string; a: string }[]) => items.map((i) => `### ${i.q}\n\n${i.a}`).join('\n\n')
-  return [
-    llms.trimEnd(),
-    `## Features in detail\n\n${list(en.features.items)}`,
-    `## Architecture\n\n${en.architecture.lead}\n\n${list(en.architecture.notes)}`,
-    `## Free plan\n\n${en.budget.lead}\n\n${en.budget.items.map((i) => `- ${i.value} ${i.label}`).join('\n')}`,
-    `## Deploying your own\n\n${en.deploy.lead}\n\n${en.deploy.steps.map((s, i) => `${i + 1}. **${s.title}**: ${s.body}`).join('\n')}\n\nDeploy button: ${DEPLOY_URL}\nDeployment guide: ${REPO}#deployment`,
-    `## FAQ\n\n${faq(en.faq.items)}`,
-    `## 常见问题（中文）\n\n${faq(zh.faq.items)}`,
-  ].join('\n\n') + '\n'
+  return (
+    [
+      llms.trimEnd(),
+      `## Features in detail\n\n${list(en.features.items)}`,
+      `## Architecture\n\n${en.architecture.lead}\n\n${list(en.architecture.notes)}`,
+      `## Free plan\n\n${en.budget.lead}\n\n${en.budget.items.map((i) => `- ${i.value} ${i.label}`).join('\n')}`,
+      `## Deploying your own\n\n${en.deploy.lead}\n\n${en.deploy.steps.map((s, i) => `${i + 1}. **${s.title}**: ${s.body}`).join('\n')}\n\nDeploy button: ${DEPLOY_URL}\nDeployment guide: ${REPO}#deployment`,
+      `## FAQ\n\n${faq(en.faq.items)}`,
+      `## 常见问题（中文）\n\n${faq(zh.faq.items)}`,
+    ].join('\n\n') + '\n'
+  )
 }

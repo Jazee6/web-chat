@@ -40,15 +40,7 @@ import { OfflineError, type Connection, type RpcResult } from './connection'
 import { GAP_WAIT_MS, classify, drain, needsReconcile } from './logic'
 import type { Binding, SealedMedia, SecretPayload, SecretReaction } from './secret/format'
 import { SecretError, Secrets } from './secret/secrets'
-import {
-  sealedMedia,
-  uploadedMedia,
-  type NewOutboxRow,
-  type OutboxLink,
-  type OutboxMedia,
-  type OutboxRow,
-  type Store,
-} from './store'
+import { sealedMedia, uploadedMedia, type NewOutboxRow, type OutboxLink, type OutboxMedia, type OutboxRow, type Store } from './store'
 import { UploadError, UploadOffline, UploadRateLimited, uploadLinkPhoto, uploadMedia, uploadSticker } from './upload'
 
 /** 改变群成员的服务消息：正在查看的群组收到时刷新成员 */
@@ -303,7 +295,10 @@ export class Engine {
       list.push({ pts: u.pts, count: u.pts_count, update: u })
       this.chatPending.set(u.chat_id, list)
       if (!this.chatTimers.has(u.chat_id)) {
-        this.chatTimers.set(u.chat_id, setTimeout(() => this.onChatGapTimeout(u.chat_id), GAP_WAIT_MS))
+        this.chatTimers.set(
+          u.chat_id,
+          setTimeout(() => this.onChatGapTimeout(u.chat_id), GAP_WAIT_MS),
+        )
       }
       return
     }
@@ -629,9 +624,7 @@ export class Engine {
       this.store.tx(() => this.store.setOutboxLink(row, next))
     }
     if (preview.type === 'invite') return preview
-    return photo?.key
-      ? { ...preview, photo: { key: photo.key, w: photo.w, h: photo.h, thumbhash: photo.thumbhash } }
-      : preview
+    return photo?.key ? { ...preview, photo: { key: photo.key, w: photo.w, h: photo.h, thumbhash: photo.thumbhash } } : preview
   }
 
   /** 发送时才抓取卡片：本站的邀请链接问服务端要群名与人数，其他链接请 Worker 抓取 */

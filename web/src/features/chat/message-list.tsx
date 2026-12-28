@@ -228,12 +228,8 @@ export function MessageList({
   const me = useMe()
   const users = useUsers()
   const [win, setWin] = useState(() => (jumpTo === undefined ? latestWindow() : windowAround(jumpTo)))
-  const rows = useLiveQuery<MessageRow>(MESSAGES_SQL, [chatId, win.anchor, win.before, win.after], [
-    topics.chat(chatId),
-  ])
-  const state = useLiveQuery<{ min_seq: number }>('SELECT min_seq FROM chats WHERE chat_id = ?', [chatId], [
-    topics.chat(chatId),
-  ])
+  const rows = useLiveQuery<MessageRow>(MESSAGES_SQL, [chatId, win.anchor, win.before, win.after], [topics.chat(chatId)])
+  const state = useLiveQuery<{ min_seq: number }>('SELECT min_seq FROM chats WHERE chat_id = ?', [chatId], [topics.chat(chatId)])
   const readRows = useLiveQuery<ReadState>(
     'SELECT top_seq, last_read_seq, peer_read_seq FROM dialogs WHERE chat_id = ?',
     [chatId],
@@ -354,7 +350,14 @@ export function MessageList({
   const hasMoreLocal = older >= win.before
   const hasMoreRemote = synced && minSeq > 1
   // 锚定窗口已经包含最新一条：转回最新窗口，之后跟随新消息、显示发件箱
-  if (rows !== undefined && reachesLatest(win, stored.map((r) => r.seq!), read?.top_seq)) {
+  if (
+    rows !== undefined &&
+    reachesLatest(
+      win,
+      stored.map((r) => r.seq!),
+      read?.top_seq,
+    )
+  ) {
     setWin(latestWindow(Math.max(stored.length, WINDOW_STEP)))
   }
   // 列表还是骨架屏或空状态时没有滚动容器，观察器要等它出现后再挂
@@ -366,10 +369,7 @@ export function MessageList({
   const firstVisible = firstKey !== '' && firstSeen === firstKey
   const lastVisible = lastKey !== '' && lastSeen === lastKey
   const lastMine = last !== undefined && (last.sender_id ?? me.id) === me.id
-  const firstUnread =
-    readMark == null
-      ? undefined
-      : shown?.find((r) => r.seq !== null && r.seq > readMark && r.sender_id !== me.id)
+  const firstUnread = readMark == null ? undefined : shown?.find((r) => r.seq !== null && r.seq > readMark && r.sender_id !== me.id)
   const firstUnreadKey = firstUnread ? rowKey(firstUnread) : null
   if (readMark !== undefined && read) {
     // 本地消息还没追上最新一条（刚打开、正在同步）时不撤：打开前的未读还没到
@@ -498,7 +498,9 @@ export function MessageList({
           <EmptyMedia variant="icon">
             <MessageCircleIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={2}>No messages yet</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={2}>
+            No messages yet
+          </EmptyTitle>
           <EmptyDescription>{lastSealed !== null ? SEALED_NOTICE : emptyText}</EmptyDescription>
         </EmptyHeader>
       </Empty>
@@ -546,14 +548,9 @@ export function MessageList({
               const newGroup = !prev || !isSameDay(prev.date, row.date) || row.date - prev.date >= GROUP_GAP_MS
               const mine = row.sender_id === null || row.sender_id === me.id
               // 群组里，别人连续发的消息只在第一条上标出名字
-              const showSender =
-                isGroup && !mine && (newGroup || prev?.sender_id !== row.sender_id || isNotice(prev))
+              const showSender = isGroup && !mine && (newGroup || prev?.sender_id !== row.sender_id || isNotice(prev))
               return (
-                <MessageScrollerItem
-                  key={elementKey(row, mine)}
-                  messageId={key}
-                  variant={key === highlightKey ? 'highlighted' : 'default'}
-                >
+                <MessageScrollerItem key={elementKey(row, mine)} messageId={key} variant={key === highlightKey ? 'highlighted' : 'default'}>
                   {row.seq !== null && row.seq === sealed?.first_readable && (
                     <Marker variant="center" className="my-1">
                       <MarkerContent>{SEALED_NOTICE}</MarkerContent>
@@ -575,13 +572,15 @@ export function MessageList({
                     // 撤回后、秘密聊天解开后，气泡与占位在原位交叉淡入淡出
                     <Marker ref={fadeMotion} variant="center" className="my-1">
                       <MarkerContent>
-                        {row.kind === 'recalled'
-                          ? describeRecall(row.sender_id!, me.id, users)
-                          : row.kind === 'cipher'
-                            ? <CipherNotice />
-                            : row.kind === 'broken'
-                              ? SECRET_PLACEHOLDER.broken
-                              : describeAction(JSON.parse(row.action!) as ServiceAction, row.sender_id!, me.id, users)}
+                        {row.kind === 'recalled' ? (
+                          describeRecall(row.sender_id!, me.id, users)
+                        ) : row.kind === 'cipher' ? (
+                          <CipherNotice />
+                        ) : row.kind === 'broken' ? (
+                          SECRET_PLACEHOLDER.broken
+                        ) : (
+                          describeAction(JSON.parse(row.action!) as ServiceAction, row.sender_id!, me.id, users)
+                        )}
                       </MarkerContent>
                     </Marker>
                   ) : (
@@ -603,9 +602,7 @@ export function MessageList({
             })}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        {back.length > 0 && !anchored && read && (
-          <OnLatestVisible latestKey={`m${read.top_seq}`} onVisible={() => setBack([])} />
-        )}
+        {back.length > 0 && !anchored && read && <OnLatestVisible latestKey={`m${read.top_seq}`} onVisible={() => setBack([])} />}
         {(loadingOlder || jumping) && (
           // 与页面顶部的连接指示条同款，贴在标题栏下沿；有置顶条时贴在置顶条下沿
           <Progress
@@ -676,17 +673,19 @@ function navigateMessages(e: React.KeyboardEvent<HTMLDivElement>) {
   if (i !== -1 && (e.key === 'Enter' || (e.key === 'F10' && e.shiftKey))) {
     e.preventDefault()
     const rect = target.getBoundingClientRect()
-    target.dispatchEvent(
-      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left, clientY: rect.bottom }),
-    )
+    target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rect.left, clientY: rect.bottom }))
     return
   }
   const last = bubbles.length - 1
   const next =
     e.key === 'ArrowUp'
-      ? i === -1 ? last : i - 1
+      ? i === -1
+        ? last
+        : i - 1
       : e.key === 'ArrowDown'
-        ? i === -1 ? last : i + 1
+        ? i === -1
+          ? last
+          : i + 1
         : e.key === 'Home'
           ? 0
           : e.key === 'End'
@@ -860,11 +859,8 @@ function ChatMessage({
     )
 
   const copy = () =>
-    navigator.clipboard
-      .writeText(selection || (row.text ?? ''))
-      .catch(() => toast.add({ type: 'error', title: "Couldn't copy text" }))
-  const copyPhoto = (url: string) =>
-    copyImage(url).catch(() => toast.add({ type: 'error', title: "Couldn't copy the photo" }))
+    navigator.clipboard.writeText(selection || (row.text ?? '')).catch(() => toast.add({ type: 'error', title: "Couldn't copy text" }))
+  const copyPhoto = (url: string) => copyImage(url).catch(() => toast.add({ type: 'error', title: "Couldn't copy the photo" }))
 
   const recall = async () => {
     setRecalling(true)
@@ -899,13 +895,7 @@ function ChatMessage({
             tabIndex={-1}
             data-message-bubble=""
             aria-keyshortcuts="Enter Shift+F10"
-            render={
-              <Bubble
-                variant={ghost ? 'ghost' : mine ? 'default' : 'muted'}
-                focusable
-                reactions={reactions !== null}
-              />
-            }
+            render={<Bubble variant={ghost ? 'ghost' : mine ? 'default' : 'muted'} focusable reactions={reactions !== null} />}
             className="select-text"
             onPointerDown={(e) => setPhoto((e.target as Element).closest<HTMLElement>('[data-photo]')?.dataset.photo ?? null)}
           >
@@ -916,11 +906,7 @@ function ChatMessage({
               {row.reply_to !== null && <ReplyQuote row={row} meId={me.id} users={users} ghost={ghost} onClick={onJumpToReply} />}
               {voice ? (
                 seq === null ? (
-                  <PendingVoice
-                    voice={voice as OutboxVoice}
-                    randomId={row.random_id!}
-                    failed={row.state === 'failed'}
-                  />
+                  <PendingVoice voice={voice as OutboxVoice} randomId={row.random_id!} failed={row.state === 'failed'} />
                 ) : (
                   <VoiceMessage chatId={chatId} seq={seq} senderId={row.sender_id!} voice={voice as Voice} />
                 )
@@ -938,13 +924,7 @@ function ChatMessage({
                 )
               ) : (
                 // 编辑后新旧正文交叉淡入淡出
-                <MessageText
-                  key={row.edit_date}
-                  ref={fadeMotion}
-                  text={row.text ?? ''}
-                  entities={entities}
-                  jumbo={jumbo}
-                />
+                <MessageText key={row.edit_date} ref={fadeMotion} text={row.text ?? ''} entities={entities} jumbo={jumbo} />
               )}
             </BubbleContent>
             {reactions && (
@@ -996,9 +976,7 @@ function ChatMessage({
               </ContextMenuItem>
             )}
             {canSave && ((album && photo) || sticker) && (
-              <ContextMenuItem
-                onClick={() => void (sticker ? addStickerFromMessage(chatId, seq) : addStickerFromImage(photo!))}
-              >
+              <ContextMenuItem onClick={() => void (sticker ? addStickerFromMessage(chatId, seq) : addStickerFromImage(photo!))}>
                 <StickerIcon />
                 Add to stickers
               </ContextMenuItem>
@@ -1011,9 +989,7 @@ function ChatMessage({
             )}
             {canEdit && (
               <ContextMenuItem
-                onClick={() =>
-                  onCompose({ mode: 'edit', seq, senderId: me.id, text: row.text ?? '', entities: entities ?? undefined })
-                }
+                onClick={() => onCompose({ mode: 'edit', seq, senderId: me.id, text: row.text ?? '', entities: entities ?? undefined })}
               >
                 <PencilIcon />
                 Edit
@@ -1059,9 +1035,7 @@ function ChatMessage({
             </AlertDialogContent>
           </AlertDialog>
         )}
-        {row.error === 'blocked' && (
-          <MessageFooter variant="attached">Not delivered. You can’t message this person.</MessageFooter>
-        )}
+        {row.error === 'blocked' && <MessageFooter variant="attached">Not delivered. You can’t message this person.</MessageFooter>}
         {row.state === 'failed' && row.random_id !== null && (
           <ButtonGroup>
             <Button variant="outline" size="xs" onClick={() => void call('retry', { randomId: row.random_id! })}>
@@ -1134,13 +1108,7 @@ function ReactionChips({
         )
         // 标签本身不带内容：放进 Tooltip 时由 TooltipTrigger 渲染内容
         const chip = onToggle ? (
-          <Button
-            ref={popMotion}
-            variant={reacted ? 'default' : 'ghost'}
-            size="xs"
-            aria-pressed={reacted}
-            onClick={() => onToggle(e)}
-          />
+          <Button ref={popMotion} variant={reacted ? 'default' : 'ghost'} size="xs" aria-pressed={reacted} onClick={() => onToggle(e)} />
         ) : (
           <span ref={popMotion} />
         )
@@ -1195,11 +1163,11 @@ function ReplyQuote({
         ? SECRET_PLACEHOLDER[row.reply_kind]
         : row.reply_kind === 'sealed'
           ? 'Encrypted message'
-      : row.reply_action !== null
-        ? describeAction(JSON.parse(row.reply_action) as ServiceAction, senderId, meId, users)
-        : row.reply_media !== null
-          ? describeMediaJson(row.reply_media)
-          : row.reply_text
+          : row.reply_action !== null
+            ? describeAction(JSON.parse(row.reply_action) as ServiceAction, senderId, meId, users)
+            : row.reply_media !== null
+              ? describeMediaJson(row.reply_media)
+              : row.reply_text
   const first = row.reply_media ? (JSON.parse(row.reply_media) as Media[])[0] : undefined
   return (
     <Item
@@ -1250,7 +1218,6 @@ function CipherNotice() {
 }
 
 const SEALED_NOTICE = 'Messages sent before this device joined the chat can’t be read here.'
-
 
 /** 服务消息、撤回与秘密聊天的占位：居中显示，不是气泡 */
 function isNotice(row: MessageRow) {

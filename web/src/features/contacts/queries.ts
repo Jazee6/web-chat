@@ -41,7 +41,14 @@ export function useBlockedUsers(): ContactRow[] | undefined {
 }
 
 /** 某个用户的资料与我和他的关系；资料还没拉到时 name 为 null。undefined 表示仍在加载 */
-export type Person = { name: string | null; own_name: string | null; image: string | null; contact: boolean; alias: string | null; blocked: boolean }
+export type Person = {
+  name: string | null
+  own_name: string | null
+  image: string | null
+  contact: boolean
+  alias: string | null
+  blocked: boolean
+}
 
 export function usePerson(userId: string): Person | undefined {
   const rows = useLiveQuery<{

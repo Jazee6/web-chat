@@ -87,9 +87,7 @@ export async function encrypt(
 
   // 唯一的一条记录：内容后跟分隔符 0x02，不加填充
   const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['encrypt'])
-  const ciphertext = new Uint8Array(
-    await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, concat(plaintext, Uint8Array.of(2))),
-  )
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, key, concat(plaintext, Uint8Array.of(2))))
   const header = new Uint8Array(16 + 4 + 1)
   header.set(salt)
   new DataView(header.buffer).setUint32(16, RECORD_SIZE)

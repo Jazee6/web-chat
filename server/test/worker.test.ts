@@ -63,7 +63,10 @@ describe('/ws 升级', () => {
     const { cookie } = await login(me.id)
     // get-session 从库里取到会话后下发 compact 策略的 session_data cookie
     const res = await SELF.fetch(`${origin}/api/auth/get-session`, { headers: { Cookie: cookie, Origin: origin } })
-    const cached = res.headers.getSetCookie().find((c) => c.startsWith('better-auth.session_data='))!.split(';')[0]!
+    const cached = res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith('better-auth.session_data='))!
+      .split(';')[0]!
     expect(cached).toBeDefined()
 
     const upgrade = (c: string) => SELF.fetch(wsUrl, { headers: { Upgrade: 'websocket', Origin: origin, Cookie: c } })

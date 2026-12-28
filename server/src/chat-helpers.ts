@@ -158,7 +158,9 @@ export type ChatSnapshot = { kind: ChatKind; title: string | null }
  * 发送的内容：文本（可带提及与链接预览，链接预览由 UserDO 校验），或已上传的媒体（相册或一个文件）。
  * 转发来的带 fwd_from：提及原样保留（指向别的会话的人），但不算提及
  */
-export type Content = ({ text: string; entities?: MessageEntity[]; preview?: LinkPreview } | { media: Media[] }) & { fwd_from?: ForwardFrom }
+export type Content = ({ text: string; entities?: MessageEntity[]; preview?: LinkPreview } | { media: Media[] }) & {
+  fwd_from?: ForwardFrom
+}
 
 /** 产生一条消息的写操作的结果；发起者的 UserDO 据此更新自己的对话行 */
 export type Wrote = { message: Message; chat: ChatSnapshot }

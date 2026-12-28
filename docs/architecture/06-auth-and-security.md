@@ -12,25 +12,25 @@
 
 身份相关的是下面 5 个变量（R2 与推送的变量见 [README § 环境变量](../../README.zh.md#环境变量列表)）。非机密的值放在 `wrangler.jsonc` 的 `vars` 中（顶层是模板，chat.vuiki.com 的值在 `env.production`），机密值用 `wrangler secret put` 注入；本地开发时机密与要覆盖的值写在 `.dev.vars` 里（不提交）。开发与生产共用同一个 IdP 客户端。
 
-| 变量 | 类型 | 说明 |
-| --- | --- | --- |
-| `BETTER_AUTH_URL` | var | 本应用对外的基础 URL，用于生成回调地址和 IdP 登出后的跳回地址。`env.production` 中是生产地址 `https://chat.vuiki.com`，`.dev.vars` 覆盖为本地开发地址 `http://localhost:5173`（vite dev 的固定端口） |
-| `BETTER_AUTH_SECRET` | **secret** | better-auth 签名 / 加密 cookie 的密钥（32 字节以上随机值） |
-| `OAUTH_DISCOVERY_URL` | var | IdP 的 OIDC 发现文档地址（`/.well-known/openid-configuration`） |
-| `OAUTH_CLIENT_ID` | var | 在 IdP 注册的客户端 ID |
-| `OAUTH_CLIENT_SECRET` | **secret** | 客户端密钥 |
+| 变量                  | 类型       | 说明                                                                                                                                                                                                 |
+| --------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_URL`     | var        | 本应用对外的基础 URL，用于生成回调地址和 IdP 登出后的跳回地址。`env.production` 中是生产地址 `https://chat.vuiki.com`，`.dev.vars` 覆盖为本地开发地址 `http://localhost:5173`（vite dev 的固定端口） |
+| `BETTER_AUTH_SECRET`  | **secret** | better-auth 签名 / 加密 cookie 的密钥（32 字节以上随机值）                                                                                                                                           |
+| `OAUTH_DISCOVERY_URL` | var        | IdP 的 OIDC 发现文档地址（`/.well-known/openid-configuration`）                                                                                                                                      |
+| `OAUTH_CLIENT_ID`     | var        | 在 IdP 注册的客户端 ID                                                                                                                                                                               |
+| `OAUTH_CLIENT_SECRET` | **secret** | 客户端密钥                                                                                                                                                                                           |
 
 通话另有两个可选的机密（见 [04 § 通话](./04-realtime-and-fanout.md#通话)）：`TURN_KEY_ID` 与 `TURN_KEY_API_TOKEN`，即 Cloudflare Realtime TURN key 的 ID 与 API token，用于签发 TURN 凭据。没有配置时只用 STUN，非联系人之间的通话（只走中继）会失败；开发环境下退回直连并打印警告。群组通话要 `SFU_KEY_ID` 与 `SFU_KEY_API_TOKEN`，即 Realtime SFU App 的 App ID 与 App Secret，只在服务端使用（客户端经 `ChatDO` 间接操作自己的 SFU session，拿不到别人的 session ID）；没有配置时群组通话的发布与拉取失败。
 
 其余参数直接写成代码常量，不做成配置项：
 
-| 参数 | 固定值 | 说明 |
-| --- | --- | --- |
-| `providerId` | `idp` | 回调地址固定为 `{BETTER_AUTH_URL}/api/auth/callback/idp`，在 IdP 登记这个地址 |
-| `scopes` | `openid profile email` | 标准 OIDC scope |
-| 用户名 claim | `preferred_username` | 标准 OIDC claim |
-| 登出跳回地址 | `{BETTER_AUTH_URL}/` | 需要在 IdP 中登记为 post-logout redirect URI |
-| 授权 / 令牌 / userinfo 端点 | 从发现文档获取 | 要求 IdP 支持 OIDC 发现（`requireIdTokenVerification` 本身也依赖它） |
+| 参数                        | 固定值                 | 说明                                                                          |
+| --------------------------- | ---------------------- | ----------------------------------------------------------------------------- |
+| `providerId`                | `idp`                  | 回调地址固定为 `{BETTER_AUTH_URL}/api/auth/callback/idp`，在 IdP 登记这个地址 |
+| `scopes`                    | `openid profile email` | 标准 OIDC scope                                                               |
+| 用户名 claim                | `preferred_username`   | 标准 OIDC claim                                                               |
+| 登出跳回地址                | `{BETTER_AUTH_URL}/`   | 需要在 IdP 中登记为 post-logout redirect URI                                  |
+| 授权 / 令牌 / userinfo 端点 | 从发现文档获取         | 要求 IdP 支持 OIDC 发现（`requireIdTokenVerification` 本身也依赖它）          |
 
 配置示意：
 
@@ -43,19 +43,19 @@ import { genericOAuth } from 'better-auth/plugins/generic-oauth'
 export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
-  database: env.DIRECTORY,                       // D1
+  database: env.DIRECTORY, // D1
   user: {
     additionalFields: {
-      username: { type: 'string', required: false, unique: true, input: false },  // 来自 IdP，不可改
-      bio: { type: 'string', required: false, input: true },                    // 本地可编辑
+      username: { type: 'string', required: false, unique: true, input: false }, // 来自 IdP，不可改
+      bio: { type: 'string', required: false, input: true }, // 本地可编辑
     },
   },
   session: {
-    expiresIn: 60 * 60 * 24 * 60,                // 60 天
-    updateAge: 60 * 60 * 24,                     // 每天最多续期一次，控制 D1 写入
+    expiresIn: 60 * 60 * 24 * 60, // 60 天
+    updateAge: 60 * 60 * 24, // 每天最多续期一次，控制 D1 写入
     cookieCache: { enabled: true, maxAge: 5 * 60, strategy: 'compact' },
   },
-  rateLimit: { enabled: false },                 // 内置限流在 Workers 上无法跨实例共享
+  rateLimit: { enabled: false }, // 内置限流在 Workers 上无法跨实例共享
   advanced: {
     // 只把会话 cookie 设为 Strict；OAuth state cookie 保持默认 Lax，否则 IdP 回调带不上
     cookies: {
@@ -65,18 +65,20 @@ export const auth = betterAuth({
   },
   plugins: [
     genericOAuth({
-      config: [{
-        providerId: 'idp',
-        clientId: env.OAUTH_CLIENT_ID,
-        clientSecret: env.OAUTH_CLIENT_SECRET,
-        discoveryUrl: env.OAUTH_DISCOVERY_URL,
-        scopes: ['openid', 'profile', 'email'],
-        pkce: true,
-        requireIdTokenVerification: true,
-        postLogoutRedirectURI: `${env.BETTER_AUTH_URL}/`,
-        overrideUserInfo: true,
-        mapProfileToUser: (p) => ({ username: p.preferred_username }),
-      }],
+      config: [
+        {
+          providerId: 'idp',
+          clientId: env.OAUTH_CLIENT_ID,
+          clientSecret: env.OAUTH_CLIENT_SECRET,
+          discoveryUrl: env.OAUTH_DISCOVERY_URL,
+          scopes: ['openid', 'profile', 'email'],
+          pkce: true,
+          requireIdTokenVerification: true,
+          postLogoutRedirectURI: `${env.BETTER_AUTH_URL}/`,
+          overrideUserInfo: true,
+          mapProfileToUser: (p) => ({ username: p.preferred_username }),
+        },
+      ],
     }),
   ],
 })
@@ -143,15 +145,15 @@ sequenceDiagram
 
 Free 套餐的 Worker 每次调用只有 10ms CPU。2026-09-29 部署到 workers.dev（Free 套餐）用 `wrangler tail` 实测（`cpuTime`，单位 ms）：
 
-| 路径 | 冷 isolate | 热 isolate |
-| --- | --- | --- |
-| 启动（`Worker Startup Time`，不计入请求） | 27–32 | — |
-| `GET /api/auth/get-session` | 39、66 | 2–9（偶见 17） |
-| `POST /api/auth/sign-in/social` | 21 | 7–8 |
-| `GET /api/auth/callback/idp` | 56 | —（每次登录一次） |
-| `GET /ws`，经 `auth.api.getSession` | — | **31、51** |
-| `GET /ws`，先校验 cookie 缓存（现行） | 32 | **5–11** |
-| UserDO（升级、消息、关闭） | 0–1 | 0–1 |
+| 路径                                      | 冷 isolate | 热 isolate        |
+| ----------------------------------------- | ---------- | ----------------- |
+| 启动（`Worker Startup Time`，不计入请求） | 27–32      | —                 |
+| `GET /api/auth/get-session`               | 39、66     | 2–9（偶见 17）    |
+| `POST /api/auth/sign-in/social`           | 21         | 7–8               |
+| `GET /api/auth/callback/idp`              | 56         | —（每次登录一次） |
+| `GET /ws`，经 `auth.api.getSession`       | —          | **31、51**        |
+| `GET /ws`，先校验 cookie 缓存（现行）     | 32         | **5–11**          |
+| UserDO（升级、消息、关闭）                | 0–1        | 0–1               |
 
 - 所有请求都返回 `ok`，没有出现 1102 超限错误，说明平台对偶发超限有宽容度，但不能依赖。
 - `/ws` 是每次重连都会走的热路径，因此改为先校验 cookie 缓存（上表最后两行对比）。另一个降级方案（在 `UserDO` 内校验 session）不再需要。
@@ -175,12 +177,12 @@ Free 套餐的 Worker 每次调用只有 10ms CPU。2026-09-29 部署到 workers
 
 ## 限流
 
-| 位置 | 机制 | 成本 |
-| --- | --- | --- |
+| 位置         | 机制                                                                                                           | 成本                   |
+| ------------ | -------------------------------------------------------------------------------------------------------------- | ---------------------- |
 | 按用户（WS） | `UserDO` 内存令牌桶（按方法分级：写消息/操作、建群/创建秘密聊天、资料查找、输入中等，超限返回 `rate_limited`） | 零成本，天然按用户隔离 |
-| 按会话（DO） | `ChatDO` 内存令牌桶（单会话写/读并发限流）+ 惰性建表（未初始化的任意 `chat_id` 探测只读不建表、0 行写入） | 零成本 |
-| HTTP API | Worker isolate 内存令牌桶（`/api/media/upload`、`/api/link-preview*` 按用户限流，超限返回 429） | 零成本 |
-| 登录 | 由 IdP 负责；better-auth 内置的限流器在 Workers 上无法跨实例共享，因此关闭 | — |
+| 按会话（DO） | `ChatDO` 内存令牌桶（单会话写/读并发限流）+ 惰性建表（未初始化的任意 `chat_id` 探测只读不建表、0 行写入）      | 零成本                 |
+| HTTP API     | Worker isolate 内存令牌桶（`/api/media/upload`、`/api/link-preview*` 按用户限流，超限返回 429）                | 零成本                 |
+| 登录         | 由 IdP 负责；better-auth 内置的限流器在 Workers 上无法跨实例共享，因此关闭                                     | —                      |
 
 内存令牌桶在对象休眠或 isolate 回收后会重置，这对防突发滥用已足够且零存储成本。
 

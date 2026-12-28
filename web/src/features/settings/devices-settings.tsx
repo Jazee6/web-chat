@@ -49,9 +49,7 @@ export function DevicesSettings({ Footer }: { Footer: DialogFooterComponent }) {
 
   if (devices === null) {
     if (status === 'offline') {
-      return (
-        <DevicesEmpty icon={<WifiOffIcon />} title="You’re offline" description="Connect to the internet to see your devices." />
-      )
+      return <DevicesEmpty icon={<WifiOffIcon />} title="You’re offline" description="Connect to the internet to see your devices." />
     }
     if (failed) {
       return (
@@ -106,22 +104,14 @@ export function DevicesSettings({ Footer }: { Footer: DialogFooterComponent }) {
   )
 }
 
-function DevicesEmpty({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon: ReactNode
-  title: string
-  description: string
-  action?: ReactNode
-}) {
+function DevicesEmpty({ icon, title, description, action }: { icon: ReactNode; title: string; description: string; action?: ReactNode }) {
   return (
     <Empty>
       <EmptyHeader>
         <EmptyMedia variant="icon">{icon}</EmptyMedia>
-        <EmptyTitle role="heading" aria-level={2}>{title}</EmptyTitle>
+        <EmptyTitle role="heading" aria-level={2}>
+          {title}
+        </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>
       {action && <EmptyContent>{action}</EmptyContent>}
@@ -186,15 +176,7 @@ function regionName(code: string) {
   }
 }
 
-function RemoveDeviceDialog({
-  target,
-  onClose,
-  onRemoved,
-}: {
-  target: Removing | null
-  onClose: () => void
-  onRemoved: () => void
-}) {
+function RemoveDeviceDialog({ target, onClose, onRemoved }: { target: Removing | null; onClose: () => void; onRemoved: () => void }) {
   const [pending, setPending] = useState(false)
 
   const remove = async () => {
@@ -221,7 +203,9 @@ function RemoveDeviceDialog({
     <AlertDialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{one ? `Remove ${deviceName(describeUserAgent(one.user_agent))}?` : 'Remove all other devices?'}</AlertDialogTitle>
+          <AlertDialogTitle>
+            {one ? `Remove ${deviceName(describeUserAgent(one.user_agent))}?` : 'Remove all other devices?'}
+          </AlertDialogTitle>
           <AlertDialogDescription>
             {one
               ? 'It will be signed out and its local chats cleared. It can sign in again.'

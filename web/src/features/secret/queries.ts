@@ -14,9 +14,11 @@ export function useSecretChatWith(userId: string): string | null | undefined {
 
 /** 本地的秘密聊天对话行；undefined 表示仍在加载，null 表示没有（还没同步到，或已被删除） */
 export function useSecretDialog(chatId: string): { chat_id: string } | null | undefined {
-  const rows = useLiveQuery<{ chat_id: string }>("SELECT chat_id FROM dialogs WHERE chat_id = ? AND kind = 'secret'", [chatId], [
-    topics.dialogs,
-  ])
+  const rows = useLiveQuery<{ chat_id: string }>(
+    "SELECT chat_id FROM dialogs WHERE chat_id = ? AND kind = 'secret'",
+    [chatId],
+    [topics.dialogs],
+  )
   return rows === undefined ? undefined : (rows[0] ?? null)
 }
 

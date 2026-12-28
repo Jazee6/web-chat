@@ -98,7 +98,10 @@ describe('一对一通话', () => {
 
     const writes = { chat: await chatWrites(chatId), a: await userWrites(a.id), b: await userWrites(b.id) }
     expect(await ca.call('calls.signal', { chat_id: chatId, call_id: callId, data: 'offer' })).toEqual({ ok: true, r: { delivered: true } })
-    expect(await cb.call('calls.signal', { chat_id: chatId, call_id: callId, data: 'answer' })).toEqual({ ok: true, r: { delivered: true } })
+    expect(await cb.call('calls.signal', { chat_id: chatId, call_id: callId, data: 'answer' })).toEqual({
+      ok: true,
+      r: { delivered: true },
+    })
     await eventually(() => expect(signals(cb)).toEqual(['offer']))
     await eventually(() => expect(signals(ca)).toEqual(['answer']))
     expect(signals(phone)).toEqual([])
@@ -210,7 +213,10 @@ describe('一对一通话', () => {
 
   it('重放发起请求返回同一个通话；结束后重放返回结束的通话，不再响铃', async () => {
     const { chatId, callId, ca } = await ringing()
-    expect(await ca.call('calls.start', { chat_id: chatId, call_id: callId })).toMatchObject({ ok: true, r: { call: { call_id: callId, state: 'ringing' } } })
+    expect(await ca.call('calls.start', { chat_id: chatId, call_id: callId })).toMatchObject({
+      ok: true,
+      r: { call: { call_id: callId, state: 'ringing' } },
+    })
     await ca.call('calls.end', { chat_id: chatId, call_id: callId })
     const before = await chatWrites(chatId)
     expect(await ca.call('calls.start', { chat_id: chatId, call_id: callId })).toMatchObject({
@@ -233,7 +239,10 @@ describe('一对一通话', () => {
     const chatId = privateChatId(a.id, b.id)
     const ca = await connect(a.id)
     const cb = await connect(b.id)
-    expect(await ca.call('calls.start', { chat_id: chatId, call_id: randomToken() })).toMatchObject({ ok: true, r: { call: { state: 'ringing' } } })
+    expect(await ca.call('calls.start', { chat_id: chatId, call_id: randomToken() })).toMatchObject({
+      ok: true,
+      r: { call: { state: 'ringing' } },
+    })
     await eventually(() => expect(lastCall(cb)?.state).toBe('ringing'))
   })
 
@@ -246,7 +255,10 @@ describe('一对一通话', () => {
     )
 
     const back = await connect(a.id, device)
-    expect(await back.call('calls.current', {})).toMatchObject({ ok: true, r: { call: { call_id: callId, state: 'active' }, ice_servers: STUN_ONLY } })
+    expect(await back.call('calls.current', {})).toMatchObject({
+      ok: true,
+      r: { call: { call_id: callId, state: 'active' }, ice_servers: STUN_ONLY },
+    })
     expect(await inChat(chatId, (o) => (o as unknown as { call: { lost_at: number | null } }).call.lost_at)).toBeNull()
 
     // 再断一次，这次不回来
@@ -270,7 +282,10 @@ describe('一对一通话', () => {
     )
     const laptop = await connect(a.id)
     const again = randomToken()
-    expect(await laptop.call('calls.start', { chat_id: chatId, call_id: again })).toMatchObject({ ok: true, r: { call: { call_id: again, state: 'ringing' } } })
+    expect(await laptop.call('calls.start', { chat_id: chatId, call_id: again })).toMatchObject({
+      ok: true,
+      r: { call: { call_id: again, state: 'ringing' } },
+    })
     await eventually(() => expect(lastCall(cb)).toMatchObject({ call_id: again, state: 'ringing' }))
     expect(await record(cb, chatId)).toMatchObject({ call_id: callId, result: 'ended' })
   })
@@ -331,7 +346,9 @@ describe('来电推送', () => {
     const callId = randomToken()
     const before = await userWrites(b.id)
     await ca.call('calls.start', { chat_id: chatId, call_id: callId })
-    await eventually(() => expect(sent.at(-1)?.payload).toMatchObject({ chat_id: chatId, body: 'Incoming call', ring: true, silent: false }))
+    await eventually(() =>
+      expect(sent.at(-1)?.payload).toMatchObject({ chat_id: chatId, body: 'Incoming call', ring: true, silent: false }),
+    )
     // 记下来电 1 行 + 记下推过 1 行
     expect((await userWrites(b.id)) - before).toBe(2)
     await ca.call('calls.end', { chat_id: chatId, call_id: callId })
@@ -360,7 +377,14 @@ describe('最近通话', () => {
     const logOf = (updates: Update[]) => updates.flatMap((u) => (u.k === 'user' && u.ev.type === 'call' ? [u.ev.call] : []))
     await eventually(() => expect(logOf(cb.updates)).toHaveLength(1))
     await eventually(() => expect(logOf(ca.updates)).toHaveLength(1))
-    expect(logOf(ca.updates)[0]).toMatchObject({ call_id: callId, chat_id: chatId, peer_id: b.id, caller_id: a.id, result: 'ended', seq: 2 })
+    expect(logOf(ca.updates)[0]).toMatchObject({
+      call_id: callId,
+      chat_id: chatId,
+      peer_id: b.id,
+      caller_id: a.id,
+      result: 'ended',
+      seq: 2,
+    })
     expect(logOf(cb.updates)[0]).toMatchObject({ call_id: callId, peer_id: a.id, caller_id: a.id })
 
     const synced = await cb.call('sync.user', { pts: 0 })
@@ -380,12 +404,15 @@ describe('最近通话', () => {
       for (let i = 0; i < MAX_RECENT_CALLS; i++) {
         o.sql.run(
           "INSERT INTO calls (call_id, chat_id, seq, peer_id, caller_id, result, duration, date, pts) VALUES (?, 'x', 1, 'x', 'x', 'missed', 0, ?, 0)",
-          `old-${i}`, i,
+          `old-${i}`,
+          i,
         )
       }
     })
     await ca.call('calls.end', { chat_id: chatId, call_id: callId })
-    await eventually(async () => expect(await inUser(b.id, (o) => o.sql.one<{ n: number }>('SELECT count(*) AS n FROM calls')!.n)).toBe(MAX_RECENT_CALLS))
+    await eventually(async () =>
+      expect(await inUser(b.id, (o) => o.sql.one<{ n: number }>('SELECT count(*) AS n FROM calls')!.n)).toBe(MAX_RECENT_CALLS),
+    )
     expect(await inUser(b.id, (o) => o.sql.one('SELECT 1 AS x FROM calls WHERE call_id = ?', callId))).toBeDefined()
     expect(await inUser(b.id, (o) => o.sql.one('SELECT 1 AS x FROM calls WHERE call_id = ?', 'old-0'))).toBeUndefined()
   })

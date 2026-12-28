@@ -12,7 +12,9 @@ export function Splash() {
           <EmptyMedia variant="icon">
             <MessageCircleIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={1}>Web Chat</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={1}>
+            Web Chat
+          </EmptyTitle>
         </EmptyHeader>
         <EmptyContent>
           <Spinner />

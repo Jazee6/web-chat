@@ -38,9 +38,7 @@ describe('describeAction', () => {
   it('writes you in lowercase unless it starts the sentence', () => {
     expect(describeAction({ type: 'member_remove', user_id: 'me' }, 'b', 'me', users)).toBe('Bob removed you')
     expect(describeAction({ type: 'members_add', user_ids: ['b', 'me'] }, 'me', 'me', users)).toBe('You added Bob and you')
-    expect(describeAction({ type: 'member_leave', new_owner_id: 'me' }, 'b', 'me', users)).toBe(
-      'Bob left the group. You are now the owner',
-    )
+    expect(describeAction({ type: 'member_leave', new_owner_id: 'me' }, 'b', 'me', users)).toBe('Bob left the group. You are now the owner')
     expect(describeAction({ type: 'secret_devices', user_ids: ['me', 'b'] }, 'b', 'me', users)).toBe(
       'You and Bob signed in on a new device. The safety code has changed',
     )

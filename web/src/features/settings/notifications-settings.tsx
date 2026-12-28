@@ -105,12 +105,7 @@ function PreviewField({ preview }: { preview: boolean }) {
         <FieldLabel htmlFor="push-preview">Message preview</FieldLabel>
         <FieldDescription>Show message text in notifications. When off, they only show who sent a message.</FieldDescription>
       </FieldContent>
-      <Switch
-        id="push-preview"
-        checked={pending ?? preview}
-        disabled={pending !== null}
-        onCheckedChange={(on) => void toggle(on)}
-      />
+      <Switch id="push-preview" checked={pending ?? preview} disabled={pending !== null} onCheckedChange={(on) => void toggle(on)} />
     </Field>
   )
 }

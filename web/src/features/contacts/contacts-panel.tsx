@@ -85,7 +85,9 @@ export function ContactsPanel() {
                 <EmptyMedia variant="icon">
                   <SearchIcon />
                 </EmptyMedia>
-                <EmptyTitle role="heading" aria-level={2}>No contacts found</EmptyTitle>
+                <EmptyTitle role="heading" aria-level={2}>
+                  No contacts found
+                </EmptyTitle>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -94,7 +96,9 @@ export function ContactsPanel() {
                 <EmptyMedia variant="icon">
                   <ContactIcon />
                 </EmptyMedia>
-                <EmptyTitle role="heading" aria-level={2}>No contacts yet</EmptyTitle>
+                <EmptyTitle role="heading" aria-level={2}>
+                  No contacts yet
+                </EmptyTitle>
                 <EmptyDescription>Add people by their email addresses to chat with them or add them to groups.</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>

@@ -129,7 +129,10 @@ describe('对话行的置顶、静音与草稿', () => {
     await eventually(() =>
       expect(lastDialog(cb.updates, chatId)).toMatchObject({ status: 'left', pinned_rank: 1, muted_until: MUTE_FOREVER, draft: null }),
     )
-    expect(await cb.call('dialogs.update', { chat_id: chatId, draft: { text: 'x', reply_to: null } })).toEqual({ ok: false, e: 'bad_request' })
+    expect(await cb.call('dialogs.update', { chat_id: chatId, draft: { text: 'x', reply_to: null } })).toEqual({
+      ok: false,
+      e: 'bad_request',
+    })
 
     await cb.call('dialogs.delete', { chat_id: chatId })
     expect(await dialogOf(cb, chatId)).toMatchObject({ status: 'deleted', pinned_rank: null, muted_until: 0, draft: null })

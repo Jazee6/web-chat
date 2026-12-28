@@ -14,7 +14,9 @@ export function PipPage({ boot, chatId }: { boot: Boot; chatId: string }) {
           <EmptyMedia variant="icon">
             <LogInIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={1}>You’re signed out</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={1}>
+            You’re signed out
+          </EmptyTitle>
           <EmptyDescription>Sign in again in the main window.</EmptyDescription>
         </EmptyHeader>
       </Empty>

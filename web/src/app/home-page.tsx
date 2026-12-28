@@ -28,7 +28,9 @@ export function HomePage() {
           <EmptyMedia variant="icon">
             <MessagesSquareIcon />
           </EmptyMedia>
-          <EmptyTitle role="heading" aria-level={1}>Select a chat</EmptyTitle>
+          <EmptyTitle role="heading" aria-level={1}>
+            Select a chat
+          </EmptyTitle>
           <EmptyDescription>Pick a chat from the list, or start a new one.</EmptyDescription>
         </EmptyHeader>
       </Empty>

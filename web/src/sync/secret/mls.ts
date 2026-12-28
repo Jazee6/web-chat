@@ -77,7 +77,9 @@ const credentialOf = (userId: string, deviceId: string): Credential => ({
 })
 
 function credentialIdentity(credential: Credential): [string, string] | null {
-  return isDefaultCredential(credential) && credential.credentialType === defaultCredentialTypes.basic ? parseIdentity(credential.identity) : null
+  return isDefaultCredential(credential) && credential.credentialType === defaultCredentialTypes.basic
+    ? parseIdentity(credential.identity)
+    : null
 }
 
 /** 这个组的上下文：凭证必须是 [user_id, device_id]，并且 user_id 是会话双方之一 */
@@ -202,7 +204,11 @@ export async function create(
 }
 
 /** 凭 Welcome 加入；本地的 KeyPackage 里哪一个对得上不知道，挨个试，返回用上的那个的序号 */
-export async function join(welcome: string, secrets: Uint8Array[], pair: readonly string[]): Promise<{ state: ClientState; used: number } | null> {
+export async function join(
+  welcome: string,
+  secrets: Uint8Array[],
+  pair: readonly string[],
+): Promise<{ state: ClientState; used: number } | null> {
   const msg = decode(mlsMessageDecoder, fromBase64(welcome))
   if (msg?.wireformat !== wireformats.mls_welcome) throw new Error('not a welcome')
   const context = await contextFor(pair)
@@ -240,7 +246,8 @@ export async function commit(
 /** 处理别人的提交，返回新纪元的状态 */
 export async function apply(state: ClientState, pair: readonly string[], data: string): Promise<ClientState> {
   const msg = decode(mlsMessageDecoder, fromBase64(data))
-  if (msg?.wireformat !== wireformats.mls_private_message && msg?.wireformat !== wireformats.mls_public_message) throw new Error('not a commit')
+  if (msg?.wireformat !== wireformats.mls_private_message && msg?.wireformat !== wireformats.mls_public_message)
+    throw new Error('not a commit')
   const res = await processMessage({ context: await contextFor(pair), state, message: msg, callback: acceptAll })
   if (res.kind !== 'newState') throw new Error('not a commit')
   return res.newState

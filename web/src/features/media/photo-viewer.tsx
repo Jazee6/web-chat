@@ -132,18 +132,24 @@ export function PhotoViewer({
             <>
               {/* 剪贴板只收图片 */}
               {!photo?.video && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={copy === 'copied' ? 'Copied' : 'Copy'}
-                disabled={copy === 'copying' || !full}
-                onClick={() => void copyPhoto()}
-              >
-                {copy === 'copying' ? <Spinner /> : copy === 'copied' ? <CheckIcon /> : <CopyIcon />}
-              </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={copy === 'copied' ? 'Copied' : 'Copy'}
+                  disabled={copy === 'copying' || !full}
+                  onClick={() => void copyPhoto()}
+                >
+                  {copy === 'copying' ? <Spinner /> : copy === 'copied' ? <CheckIcon /> : <CopyIcon />}
+                </Button>
               )}
               {saveable && !photo?.video && (
-                <Button variant="ghost" size="icon" aria-label="Add to stickers" disabled={saving || !full} onClick={() => void saveSticker()}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Add to stickers"
+                  disabled={saving || !full}
+                  onClick={() => void saveSticker()}
+                >
                   {saving ? <Spinner /> : <StickerIcon />}
                 </Button>
               )}
@@ -181,7 +187,14 @@ export function PhotoViewer({
                 'relative aspect-(--ratio) w-[min(100cqw,100cqh*var(--ratio))] [view-transition-name:photo] *:absolute *:inset-0 *:size-full *:object-contain',
                 zoomed && ZOOM_CLASS,
               )}
-              style={{ '--ratio': photo.w / photo.h, '--zoom': view.scale, '--zoom-x': `${view.x}px`, '--zoom-y': `${view.y}px` } as React.CSSProperties}
+              style={
+                {
+                  '--ratio': photo.w / photo.h,
+                  '--zoom': view.scale,
+                  '--zoom-x': `${view.x}px`,
+                  '--zoom-y': `${view.y}px`,
+                } as React.CSSProperties
+              }
             >
               {(!photo.animated || !full) && <img src={photo.preview} alt="" {...mediaImgProps} draggable={false} />}
               {!full ? (

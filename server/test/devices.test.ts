@@ -8,8 +8,7 @@ const location = (ip: string, country: string, city: string) => ({
   [LOCATION_HEADER]: encodeURIComponent(JSON.stringify({ ip, country, city })),
 })
 
-const sessionExists = async (id: string) =>
-  (await env.DIRECTORY.prepare('SELECT 1 FROM session WHERE id = ?').bind(id).first()) !== null
+const sessionExists = async (id: string) => (await env.DIRECTORY.prepare('SELECT 1 FROM session WHERE id = ?').bind(id).first()) !== null
 
 const deviceRow = (userId: string, id: string) =>
   inUser(userId, (o) => o.sql.one<{ id: string }>('SELECT id FROM devices WHERE id = ?', id))
