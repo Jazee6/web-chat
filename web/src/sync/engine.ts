@@ -112,6 +112,8 @@ export class Engine {
   private typingSentAt = new Map<string, number>()
   /** 当前的通话（来电、本设备或其他设备上的通话），以及通话所在的标签页 */
   private call: Call | null = null
+  /** 离线时挂断的通话：重连后补发 */
+  private unsentHangUp: { chatId: string; callId: string } | null = null
   private callTab: string | null = null
   /** 向服务端问过通话状态（新 Worker 问过之前，标签页不把"没有通话"当真） */
   private callChecked = false
@@ -865,6 +867,9 @@ export class Engine {
   }
 
   private async refreshCall() {
+    // 离线时挂断的先补上：接着的 calls.current 会把还在的通话认领回来
+    const hangUp = this.unsentHangUp
+    if (hangUp) await this.endCall(hangUp).catch(ignoreOffline)
     const { call, group_call } = unwrap(await this.conn.request('calls.current', {}))
     // 新 Worker 第一次问过以后，没有通话也广播：换了 Worker 时，标签页等这个结果才判断通话是否已结束。
     // 之后只在原来有通话时广播，免得正在拨出（服务端还没有这个通话）时重连把它当成结束
@@ -875,11 +880,11 @@ export class Engine {
       this.setGroupCall(group_call.chat_id, group_call, true)
       this.watchGroupCall(group_call.chat_id, group_call.call_id)
     }
-    for (const [chatId, g] of this.groupCalls) if (g.mine && chatId !== group_call?.chat_id) this.setGroupCall(chatId, g.call, false)
+    for (const [chatId, g] of this.groupCalls) if (g.mine && chatId !== group_call?.chat_id) this.setGroupCall(chatId, g.call, false, true)
   }
 
   /** 记下并广播群组通话；没有变化的不广播 */
-  private setGroupCall(chatId: string, call: GroupCall | null, mine: boolean) {
+  private setGroupCall(chatId: string, call: GroupCall | null, mine: boolean, dropped = false) {
     const cur = this.groupCalls.get(chatId)
     if (!call) {
       if (!cur) return
@@ -888,7 +893,7 @@ export class Engine {
       if (cur && cur.mine === mine && JSON.stringify(cur.call) === JSON.stringify(call)) return
       this.groupCalls.set(chatId, { call, mine })
     }
-    this.emit({ k: 'group_call', chat_id: chatId, call, mine: call !== null && mine })
+    this.emit({ k: 'group_call', chat_id: chatId, call, mine: call !== null && mine, ...(dropped ? { dropped } : {}) })
   }
 
   async joinGroupCall({ chatId, callId }: Ops['joinGroupCall']['args']) {
@@ -974,7 +979,14 @@ export class Engine {
   }
 
   async endCall({ chatId, callId }: Ops['endCall']['args']) {
-    unwrap(await this.conn.request('calls.end', { chat_id: chatId, call_id: callId }))
+    try {
+      const res = await this.conn.request('calls.end', { chat_id: chatId, call_id: callId })
+      this.unsentHangUp = null
+      unwrap(res)
+    } catch (e) {
+      if (e instanceof OfflineError) this.unsentHangUp = { chatId, callId }
+      throw e
+    }
     return null
   }
 

@@ -266,8 +266,11 @@ export type WorkerMessage =
   | { k: 'call_state'; call: Call | null; tab: string | null }
   /** 通话另一端发来的信令，只有 tab 处理 */
   | { k: 'call_signal'; tab: string; call_id: string; data: string }
-  /** 群组通话的变化（null 为已结束）；mine：自己参加着，并且就在这台设备上 */
-  | { k: 'group_call'; chat_id: string; call: GroupCall | null; mine: boolean }
+  /**
+   * 群组通话的变化（null 为已结束）；mine：自己参加着，并且就在这台设备上。
+   * dropped：重连后发现本设备已经不在通话里（断线太久被移出，或离线期间换到了别的设备），call 还是断线前的快照
+   */
+  | { k: 'group_call'; chat_id: string; call: GroupCall | null; mine: boolean; dropped?: true }
   /** 媒体消息的上传进度（0–1）；null 表示上传结束 */
   | { k: 'upload'; random_id: number; progress: number | null }
   /** 本地库已删除；by 为发起删除的标签页，reason 为 revoked 表示本设备在其他设备上被移除 */

@@ -351,5 +351,7 @@ describe('secret outbox', () => {
     }
     await tick()
     expect(t.state()).toBe('pending')
+    // 退避醒来时本地库已经关了：让它停下
+    t.conn.online = false
   })
 })

@@ -30,6 +30,9 @@ export class Camera {
   private target: string | null = null
   /** 连续因为轨道结束而重取的次数：取到的总是马上又结束（被别处占用）时停下，不来回抢 */
   private endedRetries = 0
+  /** 正在换，以及期间设备列表又变过 */
+  private busy = false
+  private recheck = false
   private readonly unsubscribe: (() => void)[]
 
   constructor(stream: MediaStream) {
@@ -45,15 +48,25 @@ export class Camera {
         this.target = wanted && deviceKey(wanted)
         if (next === null || (wanted && !trackIsOn(this.track, wanted))) this.replace(() => getCamera())
       }),
-      onAvDevices(() => {
-        if (avDevices().devices.camera.length === 0) return
-        if (this.target && !deviceKeyPresent('camera', this.target)) this.target = null
-        const wanted = wantedDevice('camera')
-        if (!wanted || trackIsOn(this.track, wanted) || deviceKey(wanted) === this.target) return
-        this.target = deviceKey(wanted)
-        this.replace(() => getCamera())
-      }),
+      onAvDevices(() => this.follow()),
     ]
+  }
+
+  /** 设备列表变了：该换的换掉；现在的已经断了（唯一的摄像头拔掉又插回来）时不管是哪个都重取 */
+  private follow() {
+    if (this.target && !deviceKeyPresent('camera', this.target)) this.target = null
+    if (this.closed || avDevices().devices.camera.length === 0) return
+    // 正在换：换完再看一次
+    if (this.busy) {
+      this.recheck = true
+      return
+    }
+    const wanted = wantedDevice('camera')
+    if (this.track.readyState !== 'ended') {
+      if (!wanted || trackIsOn(this.track, wanted) || deviceKey(wanted) === this.target) return
+    }
+    this.target = wanted && deviceKey(wanted)
+    this.replace(() => getCamera())
   }
 
   get track(): MediaStreamTrack {
@@ -87,6 +100,7 @@ export class Camera {
   private replace(open: () => Promise<MediaStream>) {
     this.switching = this.switching.then(async () => {
       if (this.closed) return
+      this.busy = true
       stop(this.stream)
       try {
         const stream = await open().catch(() => getCamera())
@@ -100,6 +114,12 @@ export class Camera {
         this.onStream?.(stream)
       } catch (e) {
         console.warn("couldn't switch the camera", e)
+      } finally {
+        this.busy = false
+        if (this.recheck) {
+          this.recheck = false
+          this.follow()
+        }
       }
     })
   }

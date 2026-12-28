@@ -1,9 +1,9 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
 import { describe, expect, test, vi } from 'vitest'
-import { privateChatId, type Call } from 'shared/protocol'
+import { privateChatId, type Call, type GroupCall } from 'shared/protocol'
 
 import type { WorkerMessage } from './bridge'
-import type { Connection } from './connection'
+import { OfflineError, type Connection } from './connection'
 import { Engine } from './engine'
 import { Store, migrate } from './store'
 
@@ -58,6 +58,38 @@ describe('通话状态', () => {
     pending.get('calls.current')!({ ok: true, r: { call: null } })
     await settle()
     expect(states(emitted)).toHaveLength(1)
+    engine.dispose()
+  })
+
+  test('离线时挂断的通话，重连后先补上挂断再认领', async () => {
+    const { engine, pending } = setup()
+    const ended = engine.endCall({ chatId, callId: 'c1' })
+    pending.get('calls.end')!(Promise.reject(new OfflineError()))
+    await expect(ended).rejects.toThrow('offline')
+    pending.clear()
+
+    void engine.onOpen()
+    await settle()
+    expect(pending.has('calls.current')).toBe(false)
+    pending.get('calls.end')!({ ok: true, r: null })
+    await settle()
+    expect(pending.has('calls.current')).toBe(true)
+    // 补过了就不再发
+    pending.clear()
+    void engine.onOpen()
+    await settle()
+    expect(pending.has('calls.end')).toBe(false)
+    engine.dispose()
+  })
+
+  test('重连后发现本设备已经不在群组通话里时标明，不让标签页当成换了设备', async () => {
+    const { engine, pending, emitted } = setup()
+    const call = { call_id: 'g', chat_id: 'g_1', started_at: 0, participants: [] } as unknown as GroupCall
+    engine.onEvents([{ type: 'group_call', chat_id: 'g_1', call, mine: true }])
+    void engine.onOpen()
+    pending.get('calls.current')!({ ok: true, r: { call: null } })
+    await settle()
+    expect(emitted).toContainEqual({ k: 'group_call', chat_id: 'g_1', call, mine: false, dropped: true })
     engine.dispose()
   })
 })

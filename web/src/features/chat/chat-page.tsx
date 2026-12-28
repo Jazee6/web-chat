@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { UserAvatar } from '@/components/user-avatar'
 import { CallButton } from '@/features/calls/call-button'
 import { GroupCallBanner, GroupCallButton } from '@/features/calls/group-call-bar'
-import { GROUP_CALL_BANNER_HEIGHT, useGroupCallOf } from '@/features/calls/group-session'
+import { GROUP_CALL_BANNER_HEIGHT, useGroupCallOf } from '@/features/calls/group-known'
 import { Composer } from '@/features/composer/composer'
 import { useMe } from '@/features/auth/me'
 import { BlockedBar } from '@/features/contacts/blocked-bar'

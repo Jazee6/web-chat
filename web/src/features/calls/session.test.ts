@@ -38,6 +38,7 @@ class OpFailure extends Error {
 
 void mock.module('@/sync/client', () => ({
   OpFailure,
+  tabId: 'this-tab',
   call: async (op: string, args: Record<string, unknown>) => {
     ops.push({ op, args })
     if (op === 'callState') return { call: null, tab: null }
@@ -107,5 +108,33 @@ describe('one-to-one call devices', () => {
     await session.hangUp()
     await tick()
     expect(camera.closed).toBe(true)
+  })
+
+  test('a permission prompt denied after hanging up does not touch the next call', async () => {
+    const first = session.acceptCall(false)
+    await session.hangUp()
+    const next = { ...ringing, call_id: 'next' }
+    onCall(next, null)
+    const second = session.acceptCall(false)
+    ops.length = 0
+    mics[0]!.reject(new DOMException('denied', 'NotAllowedError'))
+    await first
+    expect(ops).toEqual([])
+    mics[1]!.resolve(new FakeDevice())
+    await second
+    expect(ops).toEqual([{ op: 'acceptCall', args: { chatId: next.chat_id, callId: 'next' } }])
+  })
+
+  test('a call answered on another device is left alone by the one still waiting for the microphone', async () => {
+    const call = { ...ringing, call_id: 'elsewhere' }
+    await session.hangUp()
+    onCall(call, null)
+    const accepting = session.acceptCall(false)
+    ops.length = 0
+    onCall({ ...call, state: 'active' }, null)
+    mics.at(-1)!.reject(new DOMException('denied', 'NotAllowedError'))
+    await accepting
+    await session.hangUp()
+    expect(ops).toEqual([])
   })
 })

@@ -1,8 +1,15 @@
-// 群组通话的标签页侧：加入的标签页持有到 SFU 的 RTCPeerConnection，按房间状态拉取别人的媒体、发布自己的。
-// SFU 的每次变更都经服务端（App Secret 不出服务端），一次只做一个，SDP 交换做完再做下一个。
+// 群组通话的标签页侧：加入与离开、本地媒体、断线重连与给界面的接口。到 SFU 的连接在 sfu.ts，对它的操作在这里排成一队，一次只做一个。
 // 见 docs/architecture/07-client.md § 群组通话、docs/adr/0009
-import { useEffect, useSyncExternalStore } from 'react'
-import { GROUP_CALL_LOCK, randomToken, type CallSlot, type GroupCall, type IceServer, type SimulcastRid } from 'shared/protocol'
+import { useSyncExternalStore } from 'react'
+import {
+  CALL_GRACE_MS,
+  GROUP_CALL_LOCK,
+  randomToken,
+  type CallSlot,
+  type GroupCall,
+  type IceServer,
+  type SimulcastRid,
+} from 'shared/protocol'
 
 import { toast } from '@/components/ui/toast'
 import { openCamera, type Camera } from '@/features/av/camera'
@@ -11,8 +18,9 @@ import { inPip } from '@/features/pip/pip'
 import { pause as pauseVoice } from '@/features/voice/player'
 import { blockReload } from '@/lib/reload'
 import { call as op, onGroupCall, onReady, OpFailure } from '@/sync/client'
-import { CallError, callErrorText, deflate, stopStream } from './common'
-import { repairSdp } from './sdp'
+import { CallError, callErrorText, stopStream } from './common'
+import { knownGroupCall, refreshKnown, setKnown } from './group-known'
+import { Sfu, SfuBroken } from './sfu'
 
 /** joining：正在加入；active：在通话里 */
 type GroupPhase = 'idle' | 'joining' | 'active'
@@ -59,11 +67,18 @@ const CAMERA_ENCODINGS: RTCRtpEncodingParameters[] = [
   { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: 500_000 },
   { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 150_000 },
 ]
-/** 多久测一次各路音量；超过阈值算在说话 */
+/** 多久测一次各路音量 */
 const SPEAKING_POLL_MS = 400
-const SPEAKING_LEVEL = 0.02
-/** 连接断了以后自动重新加入的次数 */
+/** 连接接连断开时自动重新加入的次数；连上满 STABLE_MS 以后才断的重新计 */
 const MAX_REJOINS = 3
+const STABLE_MS = 30_000
+/** 重新加入时本端离线：多久再试一次，直到服务端的宽限期（CALL_GRACE_MS）过去 */
+const REJOIN_RETRY_MS = 1000
+/** 有的媒体没拉到时，隔多久再拉；都试过了就等下一次房间变化 */
+const PULL_RETRY_MS = [1000, 2000, 4000, 8000, 16_000]
+
+/** 排队期间或进行到一半时离开了通话：结果作废，不提示 */
+class Left extends Error {}
 
 let view: GroupView = IDLE
 const listeners = new Set<() => void>()
@@ -94,53 +109,21 @@ export function focusOf(v: GroupView): Focus | null {
   return sharing ? { userId: sharing.user_id, slot: 'screen' } : null
 }
 
-// ---------- 各群组的通话（横条） ----------
-
-/** 横条的高度（h-12），会话的消息列表据此让出位置 */
-export const GROUP_CALL_BANNER_HEIGHT = 48
-
-const known = new Map<string, { call: GroupCall | null; mine: boolean }>()
-const knownListeners = new Set<() => void>()
-
-function setKnown(chatId: string, call: GroupCall | null, mine: boolean) {
-  known.set(chatId, { call, mine })
-  for (const listener of knownListeners) listener()
-}
-
-function subscribeKnown(listener: () => void) {
-  knownListeners.add(listener)
-  return () => knownListeners.delete(listener)
-}
-
-/** 群组里进行中的通话（横条用）：先问同步 Worker 记得的，之后跟着事件更新 */
-export function useGroupCallOf(chatId: string): GroupCall | null {
-  useEffect(() => {
-    if (known.has(chatId)) return
-    op('groupCallOf', { chatId })
-      .then(({ call, mine }) => {
-        if (!known.has(chatId)) setKnown(chatId, call, mine)
-      })
-      .catch(() => {})
-  }, [chatId])
-  return useSyncExternalStore(subscribeKnown, () => known.get(chatId)?.call ?? null)
-}
-
 // ---------- 本标签页的连接 ----------
 
 let me = ''
-let pc: RTCPeerConnection | null = null
-let iceServers: IceServer[] = []
+let sfu: Sfu | null = null
 let mic: Microphone | null = null
 let camera: Camera | null = null
-/** 本端发布着的收发器 */
-let sending: Partial<Record<CallSlot, RTCRtpTransceiver>> = {}
-/** 拉取着的：SFU 上的 track 名 → 谁的哪路、本端的 mid、摄像头拉的层 */
-let pulls = new Map<string, { userId: string; slot: CallSlot; mid: string; rid?: SimulcastRid }>()
 /** SFU 操作排成一队，一次只做一个 */
 let queue: Promise<unknown> = Promise.resolve()
 let reconcileQueued = false
 let speakingTimer: ReturnType<typeof setInterval> | undefined
 let rejoins = 0
+/** 这条连接连上的时间；没连上时为 null */
+let connectedAt: number | null = null
+let pullRetries = 0
+let pullTimer: ReturnType<typeof setTimeout> | undefined
 /** 每次离开通话时加一：等待期间变了，说明已经离开，等到的结果作废 */
 let generation = 0
 /** 正在打开各路设备的那一代：要等授权，期间再点不重复打开，否则先打开的那个没人关 */
@@ -163,8 +146,18 @@ async function holdLock(): Promise<boolean> {
   return false
 }
 
-function enqueue<T>(task: () => Promise<T>): Promise<T> {
-  const run = queue.then(task)
+/** 排队对当前的 SFU 连接做一件事；这期间离开了通话的一律抛出 Left */
+function enqueue(task: () => Promise<void>): Promise<void> {
+  const gen = generation
+  const run = queue.then(async () => {
+    if (gen !== generation) throw new Left()
+    try {
+      await task()
+    } catch (e) {
+      throw gen === generation ? e : new Left()
+    }
+    if (gen !== generation) throw new Left()
+  })
   queue = run.catch(() => {})
   return run
 }
@@ -174,29 +167,18 @@ export function startGroupCalls(userId: string) {
   if (inPip || me) return
   me = userId
   onGroupCall(onGroupCallEvent)
-  // Leader 换新后清空缓存的群组通话横条并通知重查，免得残留已结束的通话横条
-  onReady(() => {
-    if (known.size === 0) return
-    const chatIds = [...known.keys()]
-    known.clear()
-    for (const listener of knownListeners) listener()
-    for (const chatId of chatIds) {
-      op('groupCallOf', { chatId })
-        .then(({ call, mine }) => setKnown(chatId, call, mine))
-        .catch(() => {})
-    }
-  })
+  onReady(refreshKnown)
   // 关掉标签页时尽量离开；没送出去的由服务端在设备断线期满后移出
   addEventListener('pagehide', () => {
     if (view.phase !== 'idle' && view.call) void op('leaveGroupCall', { chatId: view.call.chat_id, callId: view.call.call_id })
   })
 }
 
-function onGroupCallEvent(chatId: string, call: GroupCall | null, mine: boolean) {
-  setKnown(chatId, call, mine)
+function onGroupCallEvent(chatId: string, call: GroupCall | null, mine: boolean, dropped: boolean) {
+  setKnown(chatId, call)
   if (view.phase !== 'active' || view.chatId !== chatId) return
   if (!call || call.call_id !== view.call?.call_id) return finish('The call has ended')
-  if (!call.participants.some((p) => p.user_id === me)) return finish('You’re no longer in the call')
+  if (dropped || !call.participants.some((p) => p.user_id === me)) return finish('You’re no longer in the call')
   if (!mine) return finish('You joined the call on another device')
   set({ call })
   scheduleReconcile()
@@ -217,11 +199,12 @@ export async function joinGroupCall(chatId: string): Promise<void> {
   if (view.phase !== 'idle') return
   pauseVoice()
   // 记得的通话可能已经结束（结束的通知丢了）：总用新的 ID，有进行中的服务端照样加入它；是不是发起者以服务端为准
-  const starting = (known.get(chatId)?.call ?? null) === null
+  const starting = knownGroupCall(chatId) === null
   set({ ...IDLE, phase: 'joining', chatId })
   rejoins = 0
+  const gen = generation
   /** 等待期间可能已经离开 */
-  const pending = () => view.phase === 'joining' && view.chatId === chatId
+  const pending = () => gen === generation
   try {
     if (!(await holdLock())) throw new CallError('You’re in a call in another tab')
     // 拿锁期间离开了：那时还没有锁可放，现在放掉
@@ -254,14 +237,13 @@ export async function joinGroupCall(chatId: string): Promise<void> {
       return
     }
     mic = opened
-    iceServers = res.iceServers
-    createConnection()
+    connect(res.call, res.iceServers)
     set({ phase: 'active', call: res.call, mic: mic !== null })
-    if (mic) await enqueue(() => publish('mic', mic!.track))
-    scheduleReconcile()
     speakingTimer = setInterval(() => void pollSpeaking(), SPEAKING_POLL_MS)
+    if (mic) await enqueue(() => sfu!.publish('mic', mic!.track))
+    scheduleReconcile()
   } catch (e) {
-    fail(e)
+    if (pending()) fail(e)
   }
 }
 
@@ -303,7 +285,7 @@ export async function toggleGroupMic() {
       if (gen !== generation) return opened.close()
       mic = opened
       set({ mic: true })
-      await enqueue(() => publish('mic', opened.track))
+      await enqueue(() => sfu!.publish('mic', opened.track))
     } catch (e) {
       if (gen !== generation) return
       mic?.close()
@@ -320,7 +302,12 @@ export async function toggleGroupMic() {
   mic.enabled = on
   set({ mic: on })
   // 与发布排在一起：第一次开麦还在发布时就静音，先到服务端会被随后的发布盖成开麦
-  enqueue(() => op('muteGroupCall', { chatId: call.chat_id, callId: call.call_id, muted: !on })).catch(() => {})
+  enqueue(() => setMuted(!on)).catch(() => {})
+}
+
+async function setMuted(muted: boolean) {
+  const call = view.call!
+  await op('muteGroupCall', { chatId: call.chat_id, callId: call.call_id, muted })
 }
 
 export async function toggleGroupCamera() {
@@ -330,7 +317,7 @@ export async function toggleGroupCamera() {
     camera = null
     set({ camera: null })
     cur.close()
-    await enqueue(() => unpublish('camera')).catch((e: unknown) => report(e, "Couldn't turn off the camera"))
+    await enqueue(() => sfu!.unpublish('camera')).catch((e: unknown) => report(e, "Couldn't turn off the camera"))
     return
   }
   if (opening.camera === generation) return
@@ -343,12 +330,10 @@ export async function toggleGroupCamera() {
     // 换了摄像头（选了别的、前后翻转、插拔）：换轨道，不重新协商
     opened.onStream = (stream) => {
       set({ camera: stream })
-      void enqueue(async () => {
-        await sending.camera?.sender.replaceTrack(stream.getVideoTracks()[0]!)
-      }).catch((e: unknown) => console.warn("couldn't switch the camera", e))
+      switchTrack('camera', stream.getVideoTracks()[0]!)
     }
     set({ camera: opened.stream })
-    await enqueue(() => publish('camera', opened.track, CAMERA_ENCODINGS))
+    await enqueue(() => sfu!.publish('camera', opened.track, CAMERA_ENCODINGS))
   } catch (e) {
     if (gen !== generation) return
     camera?.close()
@@ -388,7 +373,7 @@ export async function toggleGroupScreen() {
   // 用户在浏览器自带的"停止共享"里结束
   track.addEventListener('ended', () => void stopScreen())
   set({ screen: stream })
-  await enqueue(() => publish('screen', track)).catch((e: unknown) => {
+  await enqueue(() => sfu!.publish('screen', track)).catch((e: unknown) => {
     stopStream(stream)
     if (gen !== generation) return
     set({ screen: null })
@@ -401,102 +386,94 @@ async function stopScreen() {
   if (!stream) return
   set({ screen: null })
   stopStream(stream)
-  await enqueue(() => unpublish('screen')).catch((e: unknown) => report(e, "Couldn't stop sharing"))
+  await enqueue(() => sfu!.unpublish('screen')).catch((e: unknown) => report(e, "Couldn't stop sharing"))
 }
 
 // ---------- SFU ----------
 
-function createConnection() {
-  const conn = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' })
-  pc = conn
-  conn.ontrack = (e) => {
-    const pull = [...pulls.values()].find((p) => p.mid === e.transceiver.mid)
-    if (!pull) return
-    setRemote(pull.userId, pull.slot, new MediaStream([e.track]))
-  }
-  conn.onconnectionstatechange = () => {
-    if (conn !== pc || conn.connectionState !== 'failed') return
+function connect(call: GroupCall, iceServers: IceServer[]) {
+  connectedAt = null
+  const created = new Sfu(me, call, iceServers, {
+    onRemote: setRemote,
+    onConnected: () => (connectedAt ??= Date.now()),
     // 网络切换之类：换一个新的 SFU session 重新加入
-    if (rejoins >= MAX_REJOINS) return fail(new Error('Connection lost'))
-    rejoins++
-    void enqueue(rejoin).catch(fail)
-  }
+    onFailed: () => void enqueue(() => (sfu === created ? rejoin() : Promise.resolve())).catch(fail),
+  })
+  sfu = created
 }
 
-/** 连接坏了：同一台设备重新加入，服务端换掉 SFU session，然后重新发布、重新拉取 */
+/** 连接坏了：同一台设备重新加入，服务端换掉 SFU session，然后重新发布、重新拉取。在队列里执行 */
 async function rejoin() {
-  const call = view.call
-  if (view.phase !== 'active' || !call) return
-  pc?.close()
-  sending = {}
-  pulls = new Map()
+  if (connectedAt !== null && Date.now() - connectedAt >= STABLE_MS) rejoins = 0
+  if (rejoins++ >= MAX_REJOINS) throw new CallError('Connection lost')
+  sfu?.close()
   set({ remote: {} })
-  const res = await op('joinGroupCall', { chatId: call.chat_id, callId: call.call_id })
-  iceServers = res.iceServers
-  createConnection()
-  set({ call: res.call })
+  const { call, iceServers } = await joinAgain()
+  connect(call, iceServers)
+  set({ call })
   if (mic) {
-    await publish('mic', mic.track)
-    if (!view.mic) await op('muteGroupCall', { chatId: call.chat_id, callId: call.call_id, muted: true })
+    await sfu!.publish('mic', mic.track)
+    if (!view.mic) await setMuted(true)
   }
-  if (view.camera) await publish('camera', view.camera.getVideoTracks()[0]!, CAMERA_ENCODINGS)
-  if (view.screen) await publish('screen', view.screen.getVideoTracks()[0]!)
+  if (view.camera) await sfu!.publish('camera', view.camera.getVideoTracks()[0]!, CAMERA_ENCODINGS)
+  if (view.screen) await sfu!.publish('screen', view.screen.getVideoTracks()[0]!)
   scheduleReconcile()
 }
 
-async function publish(slot: CallSlot, track: MediaStreamTrack, sendEncodings?: RTCRtpEncodingParameters[]) {
-  const conn = pc!
-  const call = view.call!
-  const t = conn.addTransceiver(track, { direction: 'sendonly', ...(sendEncodings ? { sendEncodings } : {}) })
-  try {
-    await conn.setLocalDescription(await conn.createOffer())
-    const sdp = await op('publishGroupCall', {
-      chatId: call.chat_id,
-      callId: call.call_id,
-      sdp: await deflate(conn.localDescription!.sdp),
-      tracks: [{ mid: t.mid!, slot }],
-    })
-    await conn.setRemoteDescription({ type: 'answer', sdp: repairSdp(sdp) })
-    sending[slot] = t
-  } catch (e) {
-    if (conn.signalingState === 'have-local-offer') await conn.setLocalDescription({ type: 'rollback' }).catch(() => {})
-    t.stop()
-    throw e
+/** 换网络时 WebSocket 往往也断了：等它恢复再加入，服务端在宽限期内还留着位置 */
+async function joinAgain() {
+  const gen = generation
+  const { chat_id: chatId, call_id: callId } = view.call!
+  const deadline = Date.now() + CALL_GRACE_MS
+  for (;;) {
+    try {
+      const res = await op('joinGroupCall', { chatId, callId })
+      if (gen !== generation) {
+        // 等待期间离开了：那次离开可能先到，再离开一次
+        void op('leaveGroupCall', { chatId, callId: res.call.call_id }).catch(() => {})
+        throw new Left()
+      }
+      return res
+    } catch (e) {
+      if (!(e instanceof OpFailure) || e.code !== 'offline' || Date.now() >= deadline) throw e
+    }
+    await new Promise((resolve) => setTimeout(resolve, REJOIN_RETRY_MS))
+    if (gen !== generation) throw new Left()
   }
 }
 
-async function unpublish(slot: CallSlot) {
-  const conn = pc
-  const call = view.call
-  const t = sending[slot]
-  if (!conn || !call || !t) return
-  delete sending[slot]
-  t.stop()
-  try {
-    await conn.setLocalDescription(await conn.createOffer())
-    const sdp = await op('unpublishGroupCall', {
-      chatId: call.chat_id,
-      callId: call.call_id,
-      sdp: await deflate(conn.localDescription!.sdp),
-      slots: [slot],
-    })
-    await conn.setRemoteDescription({ type: 'answer', sdp: repairSdp(sdp) })
-  } catch (e) {
-    if (conn.signalingState === 'have-local-offer') await conn.setLocalDescription({ type: 'rollback' }).catch(() => {})
-    throw e
-  }
+/** 换掉发布着的轨道（换了麦克风或摄像头），不重新协商 */
+function switchTrack(slot: CallSlot, track: MediaStreamTrack) {
+  enqueue(() => sfu!.replaceTrack(slot, track)).catch((e: unknown) => {
+    if (!(e instanceof Left)) console.warn(`couldn't switch the ${slot}`, e)
+  })
 }
 
+/** 按房间状态重新拉取；短时间内多次只做一次 */
 function scheduleReconcile() {
   if (reconcileQueued) return
   reconcileQueued = true
-  void enqueue(async () => {
+  clearTimeout(pullTimer)
+  enqueue(async () => {
     reconcileQueued = false
-    await reconcile()
+    if (await sfu!.reconcile(view.call!, ridFor)) pullRetries = 0
+    else retryPull()
   }).catch((e: unknown) => {
+    if (e instanceof Left) return
     if (e instanceof OpFailure && e.code === 'call_ended') return finish('The call has ended')
     console.warn('group call reconcile failed', e)
+    if (e instanceof SfuBroken) enqueue(rejoin).catch(fail)
+    else retryPull()
   })
+}
+
+/** 没拉到的过一会儿再拉，否则要等到下一次房间变化，期间一直听不到或看不到那个人 */
+function retryPull() {
+  const delay = PULL_RETRY_MS[pullRetries]
+  if (delay === undefined) return
+  pullRetries++
+  clearTimeout(pullTimer)
+  pullTimer = setTimeout(scheduleReconcile, delay)
 }
 
 /** 摄像头拉哪一层：放大的拉 f；有放大的画面时其余拉 q，否则拉 h */
@@ -506,78 +483,17 @@ function ridFor(userId: string): SimulcastRid {
   return focus.userId === userId && focus.slot === 'camera' ? 'f' : 'q'
 }
 
-/** 让拉取的媒体与房间状态一致：拉新发布的，忘掉不再发的（SFU 已经不转发了），换摄像头的层 */
-async function reconcile() {
-  const conn = pc
-  const call = view.call
-  if (view.phase !== 'active' || !conn || !call) return
-  const wanted = call.participants.flatMap((p) =>
-    p.user_id === me
-      ? []
-      : (['mic', 'camera', 'screen'] as const).flatMap((slot) => {
-          const name = p.tracks[slot]
-          return name ? [{ user_id: p.user_id, slot, name, ...(slot === 'camera' ? { rid: ridFor(p.user_id) } : {}) }] : []
-        }),
-  )
-  const names = new Set(wanted.map((w) => w.name))
-  for (const [name, pull] of pulls) {
-    if (names.has(name)) continue
-    pulls.delete(name)
-    setRemote(pull.userId, pull.slot, null)
-  }
-
-  const fresh = wanted.filter((w) => !pulls.has(w.name))
-  if (fresh.length > 0) {
-    const res = await op('pullGroupCall', {
-      chatId: call.chat_id,
-      callId: call.call_id,
-      tracks: fresh.map(({ user_id, slot, rid }) => ({ user_id, slot, ...(rid ? { rid } : {}) })),
-    })
-    for (const t of res.tracks) {
-      if (!('mid' in t)) continue
-      const rid = fresh.find((f) => f.user_id === t.user_id && f.slot === t.slot)?.rid
-      pulls.set(t.track, { userId: t.user_id, slot: t.slot, mid: t.mid, ...(rid ? { rid } : {}) })
-    }
-    if (res.sdp) {
-      await conn.setRemoteDescription({ type: 'offer', sdp: repairSdp(res.sdp) })
-      await conn.setLocalDescription(await conn.createAnswer())
-      await op('answerGroupCall', { chatId: call.chat_id, callId: call.call_id, sdp: await deflate(conn.localDescription!.sdp) })
-    }
-  }
-
-  for (const pull of pulls.values()) {
-    if (pull.slot !== 'camera') continue
-    const rid = ridFor(pull.userId)
-    if (pull.rid === rid) continue
-    await op('layerGroupCall', { chatId: call.chat_id, callId: call.call_id, mid: pull.mid, userId: pull.userId, rid })
-    pull.rid = rid
-  }
-}
-
 function setRemote(userId: string, slot: CallSlot, stream: MediaStream | null) {
   const { [slot]: _, ...rest } = view.remote[userId] ?? {}
   const next: PeerStreams = stream ? { ...rest, [slot]: stream } : rest
   set({ remote: { ...view.remote, [userId]: next } })
 }
 
-/** 各路声音的音量：别人的取接收端统计，自己的取麦克风源 */
 async function pollSpeaking() {
-  const conn = pc
-  if (!conn || view.phase !== 'active') return
-  const stats = await conn.getStats().catch(() => null)
-  if (!stats) return
-  const speaking = new Set<string>()
-  stats.forEach((r: { type: string; kind?: string; mid?: string; audioLevel?: number }) => {
-    if (r.kind !== 'audio' || (r.audioLevel ?? 0) < SPEAKING_LEVEL) return
-    if (r.type === 'inbound-rtp') {
-      const pull = [...pulls.values()].find((p) => p.mid === r.mid)
-      if (pull) speaking.add(pull.userId)
-    } else if (r.type === 'media-source' && view.mic) {
-      speaking.add(me)
-    }
-  })
+  const speaking = (await sfu?.speaking()) ?? new Set<string>()
+  if (view.phase !== 'active') return
   const muted = new Set(view.call?.participants.filter((p) => p.muted).map((p) => p.user_id))
-  const next = [...speaking].filter((id) => id === me || !muted.has(id)).sort()
+  const next = [...speaking].filter((id) => (id === me ? view.mic : !muted.has(id))).sort()
   if (next.join() !== view.speaking.join()) set({ speaking: next })
 }
 
@@ -585,6 +501,7 @@ async function pollSpeaking() {
 
 /** 出错：离开通话，提示原因 */
 function fail(e: unknown) {
+  if (e instanceof Left) return
   const call = view.call
   const chatId = view.chatId
   const code = e instanceof OpFailure ? e.code : null
@@ -594,6 +511,7 @@ function fail(e: unknown) {
 }
 
 function report(e: unknown, title: string) {
+  if (e instanceof Left) return
   if (e instanceof OpFailure && e.code === 'call_ended') return finish('The call has ended')
   console.warn(title, e)
   toast.add({
@@ -617,10 +535,10 @@ function release() {
   releaseLock?.()
   releaseLock = null
   clearInterval(speakingTimer)
-  pc?.close()
-  pc = null
-  sending = {}
-  pulls = new Map()
+  clearTimeout(pullTimer)
+  pullRetries = 0
+  sfu?.close()
+  sfu = null
   queue = Promise.resolve()
   reconcileQueued = false
   mic?.close()
@@ -633,10 +551,6 @@ function release() {
 /** 选定的麦克风（开着 AI 降噪时接上降噪）；换了麦克风时换掉发布着的音轨，不重新协商 */
 async function getMic() {
   const opened = await openMicrophone({ follow: true })
-  opened.onTrack = (track) => {
-    void enqueue(async () => {
-      await sending.mic?.sender.replaceTrack(track)
-    }).catch((e: unknown) => console.warn("couldn't switch the microphone", e))
-  }
+  opened.onTrack = (track) => switchTrack('mic', track)
   return opened
 }

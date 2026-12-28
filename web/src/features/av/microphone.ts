@@ -32,14 +32,17 @@ export class Microphone {
   /** 连续因为音轨结束而重取的次数：取到的总是马上又结束（被别处占用）时停下，不来回抢 */
   private endedRetries = 0
   private context: AudioContext | null
-  private readonly follow: boolean
+  private readonly following: boolean
+  /** 正在换音轨，以及期间设备列表又变过 */
+  private busy = false
+  private recheck = false
   private readonly unsubscribe: (() => void)[] = []
 
   constructor(parts: Parts, context: AudioContext | null, { follow }: MicrophoneOptions) {
     this.parts = parts
     this.track = output(parts)
     this.context = context
-    this.follow = follow
+    this.following = follow
     this.watch(parts.raw)
     if (!follow) return
     let last = avPreferences()
@@ -53,15 +56,25 @@ export class Microphone {
         }
         last = next
       }),
-      onAvDevices(() => {
-        if (avDevices().devices.mic.length === 0) return
-        if (this.target && !deviceKeyPresent('mic', this.target)) this.target = null
-        const wanted = wantedDevice('mic')
-        if (!wanted || trackIsOn(this.parts.raw, wanted) || deviceKey(wanted) === this.target) return
-        this.target = deviceKey(wanted)
-        this.rebuild()
-      }),
+      onAvDevices(() => this.follow()),
     )
+  }
+
+  /** 设备列表变了：该换的换掉；现在的已经断了（唯一的麦克风拔掉又插回来）时不管是哪个都重取 */
+  private follow() {
+    if (this.target && !deviceKeyPresent('mic', this.target)) this.target = null
+    if (this.closed || avDevices().devices.mic.length === 0) return
+    // 正在换：换完再看一次
+    if (this.busy) {
+      this.recheck = true
+      return
+    }
+    const wanted = wantedDevice('mic')
+    if (this.parts.raw.readyState !== 'ended') {
+      if (!wanted || trackIsOn(this.parts.raw, wanted) || deviceKey(wanted) === this.target) return
+    }
+    this.target = wanted && deviceKey(wanted)
+    this.rebuild()
   }
 
   get enabled() {
@@ -86,11 +99,11 @@ export class Microphone {
   private watch(raw: MediaStreamTrack) {
     raw.addEventListener('ended', () => {
       if (this.closed || raw !== this.parts.raw) return
-      if (!this.follow) return this.onInterrupted?.()
+      if (!this.following) return this.onInterrupted?.()
       if (this.endedRetries++ < MAX_ENDED_RETRIES) this.rebuild()
     })
     raw.addEventListener('mute', () => {
-      if (!this.closed && raw === this.parts.raw && !this.follow) this.onInterrupted?.()
+      if (!this.closed && raw === this.parts.raw && !this.following) this.onInterrupted?.()
     })
   }
 
@@ -98,6 +111,7 @@ export class Microphone {
   private rebuild() {
     this.rebuilding = this.rebuilding.then(async () => {
       if (this.closed) return
+      this.busy = true
       release(this.parts)
       // 通话中途才打开降噪：这时才建 AudioContext（不在用户操作里，停着的话退回自带降噪）
       if (aiNoiseSupported && avPreferences().aiNoise) this.context ??= newContext()
@@ -116,6 +130,12 @@ export class Microphone {
       } catch (e) {
         // 一个麦克风都没有了：通话照常，等插上设备时再换
         console.warn("couldn't switch the microphone", e)
+      } finally {
+        this.busy = false
+        if (this.recheck) {
+          this.recheck = false
+          this.follow()
+        }
       }
     })
   }

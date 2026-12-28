@@ -22,7 +22,8 @@ import type { Call, GroupCall } from 'shared/protocol'
 
 export { OpFailure }
 
-const tabId = crypto.randomUUID()
+/** 本标签页的标识：通话在哪个标签页里靠它分辨 */
+export const tabId = crypto.randomUUID()
 const channel = new BroadcastChannel(CHANNEL)
 let nextId = 1
 const pending = new Map<number, { message: CallMessage; resolve: (value: never) => void; reject: (e: Error) => void }>()
@@ -32,7 +33,7 @@ const signedOutListeners = new Set<() => void>()
 const readyListeners = new Set<() => void>()
 const callListeners = new Set<(call: Call | null, tab: string | null) => void>()
 const signalListeners = new Set<(callId: string, data: string) => void>()
-const groupCallListeners = new Set<(chatId: string, call: GroupCall | null, mine: boolean) => void>()
+const groupCallListeners = new Set<(chatId: string, call: GroupCall | null, mine: boolean, dropped: boolean) => void>()
 
 /** 本标签页正在查看的会话：新 Leader 接任时重新告知 */
 let viewing: string | null = null
@@ -115,7 +116,7 @@ channel.onmessage = (e: MessageEvent<TabMessage | WorkerMessage>) => {
       if (message.tab === tabId) for (const listener of signalListeners) listener(message.call_id, message.data)
       return
     case 'group_call':
-      for (const listener of groupCallListeners) listener(message.chat_id, message.call, message.mine)
+      for (const listener of groupCallListeners) listener(message.chat_id, message.call, message.mine, message.dropped === true)
       return
     case 'wiped':
       if (message.by !== tabId) for (const listener of wipedListeners) listener(message.reason)
@@ -178,8 +179,8 @@ export function onCall(listener: (call: Call | null, tab: string | null) => void
   return () => callListeners.delete(listener)
 }
 
-/** 群组通话的变化 */
-export function onGroupCall(listener: (chatId: string, call: GroupCall | null, mine: boolean) => void): () => void {
+/** 群组通话的变化；dropped 见 WorkerMessage */
+export function onGroupCall(listener: (chatId: string, call: GroupCall | null, mine: boolean, dropped: boolean) => void): () => void {
   groupCallListeners.add(listener)
   return () => groupCallListeners.delete(listener)
 }

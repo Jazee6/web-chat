@@ -168,7 +168,9 @@ function resume() {
 }
 
 export function pause() {
-  audio?.pause()
+  // 录音还没取回：收起，否则取回后照样播放，混进刚接通的电话或正在录的语音
+  if (state.loading) close()
+  else audio?.pause()
 }
 
 export function toggle() {
