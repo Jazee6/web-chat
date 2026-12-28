@@ -205,6 +205,8 @@ export class UserDO extends DurableObject<Env> {
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer) {
+    // 已经由这边关闭（设备被移除、被同一设备的新连接顶替）：对方不回应关闭握手时仍能发帧，一律不处理
+    if (ws.readyState !== WebSocket.OPEN) return
     if (typeof message !== 'string') return ws.close(1003, 'text frames only')
     if (new TextEncoder().encode(message).byteLength > MAX_FRAME_BYTES) return ws.close(1009, 'frame too large')
 

@@ -1,8 +1,8 @@
 import { env } from 'cloudflare:test'
-import { CLOSE_REVOKED } from 'shared/protocol'
+import { CLOSE_REVOKED, privateChatId } from 'shared/protocol'
 import { describe, expect, it } from 'vitest'
-import { LOCATION_HEADER } from '../src/user-do'
-import { connect, createSession, createUser, eventually, inUser, userWrites, type Client } from './helpers'
+import { DEVICE_HEADER, LOCATION_HEADER, USER_HEADER } from '../src/user-do'
+import { chatWrites, connect, createSession, createUser, eventually, inUser, userWrites, type Client } from './helpers'
 
 const location = (ip: string, country: string, city: string) => ({
   [LOCATION_HEADER]: encodeURIComponent(JSON.stringify({ ip, country, city })),
@@ -102,6 +102,32 @@ describe('移除设备', () => {
 
     const r = await cm.call('devices.list', {})
     expect(r.ok && r.r.devices.map((d) => d.id)).toEqual([me])
+  })
+
+  it('被移除的设备不配合关闭握手时，之后发来的请求一律不处理', async () => {
+    const a = await createUser()
+    const b = await createUser()
+    const me = await createSession(a.id)
+    const phone = await createSession(a.id)
+    const cm = await connect(a.id, me)
+    // 收到关闭帧后不回应：连接停在 CLOSING，仍然能往服务端发帧
+    const res = await env.USER.getByName(a.id).fetch('http://do/ws', {
+      headers: { Upgrade: 'websocket', [USER_HEADER]: a.id, [DEVICE_HEADER]: phone },
+    })
+    const ws = res.webSocket!
+    ws.accept({ allowHalfOpen: true })
+    const closed = new Promise<number>((resolve) => ws.addEventListener('close', (e) => resolve(e.code)))
+
+    expect(await cm.call('devices.revoke', { device_id: phone })).toEqual({ ok: true, r: null })
+    expect(await closed).toBe(CLOSE_REVOKED)
+    const chatId = privateChatId(a.id, b.id)
+    ws.send(JSON.stringify({ t: 'req', id: 1, m: 'messages.send', p: { chat_id: chatId, random_id: 1, text: 'hi' } }))
+    ws.send(JSON.stringify({ t: 'req', id: 2, m: 'devices.revokeOthers', p: {} }))
+    await new Promise((r) => setTimeout(r, 100))
+
+    expect(await chatWrites(chatId)).toBe(0)
+    expect(await sessionExists(me)).toBe(true)
+    expect(cm.ws.readyState).toBe(WebSocket.OPEN)
   })
 
   it('不能移除本机，也不能移除别人的设备', async () => {
