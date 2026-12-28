@@ -18,6 +18,7 @@ import {
   type ServerFrame,
   type StickerChange,
 } from 'shared/protocol'
+import { safeSlice } from 'shared/text'
 import { COOKIE_CACHE_MAX_AGE } from './auth/options'
 import type { Result } from './result'
 
@@ -101,6 +102,14 @@ export type StickerRow = Omit<SavedSticker, 'type'> & { removed: number; pts: nu
  * device_id 为通话所在的设备，来电还在响铃时为 null；信令据此只转给这台设备
  */
 export type CallMeta = { chat_id: string; call_id: string; device_id: string | null }
+
+/** meta 里等 Alarm 重发的通知：通话所在的设备断开了；自己的设备有变化（告诉所有秘密聊天） */
+export const GONE_KEY = 'retry_gone'
+export const ANNOUNCE_KEY = 'retry_announce'
+export type RetryKey = typeof GONE_KEY | typeof ANNOUNCE_KEY
+export type Retry = { user_id: string; at: number; attempts: number; call?: CallMeta & { device_id: string } }
+/** 每次间隔翻倍，一共约 17 分钟 */
+export const MAX_RETRIES = 10
 
 /** 留到 Alarm 里重做的请求：回复到原来的连接 */
 export type Deferred = { ws: WebSocket; id: number; m: Method; p: unknown }
@@ -252,7 +261,7 @@ export function toPreview(m: Message): DialogPreview {
   const base = { sender_id: m.sender_id, date: m.date }
   switch (m.kind) {
     case 'text':
-      return { ...base, kind: 'text', text: m.text.slice(0, PREVIEW_LENGTH) }
+      return { ...base, kind: 'text', text: safeSlice(m.text, PREVIEW_LENGTH) }
     case 'media':
       return { ...base, ...summarizeMedia(m.media) }
     case 'service':

@@ -198,8 +198,8 @@ web/src/
 shared/           协议类型 + Valibot schema、文本工具（bun workspace，前后端共用）
 server/src/
   index.ts        Hono 入口（含安全响应头与 /ws 的协议版本检查）
-  user-do.ts      UserDO（辅以 user-helpers.ts）
-  chat-do.ts      ChatDO（辅以 chat-helpers.ts）
+  user-do.ts      UserDO（辅以 user-helpers.ts、dialog.ts：会话事件合并进对话行）
+  chat-do.ts      ChatDO（辅以 chat-helpers.ts、fanout.ts：扇出与重试）
   sql.ts          SQL 工具与 DO 表结构迁移
   rate-limit.ts   内存令牌桶（UserDO / ChatDO / Worker isolate）
   http-auth.ts    HTTP 同源 + 会话鉴权中间件

@@ -19,6 +19,7 @@ import {
   type SecretDevice,
   type ServiceAction,
 } from 'shared/protocol'
+import { safeSlice } from 'shared/text'
 import { mediaKeys } from './media'
 
 export const FANOUT_CONCURRENCY = 6
@@ -37,6 +38,10 @@ export const DEVICES_KEY = 'devices:'
 export const DELETED_KEY = 'deleted'
 /** info 里私聊 ChatDO（p:min:max）登记的当前活跃秘密聊天 ID：保证每对用户同时最多一个秘密聊天并与拉黑联动 */
 export const SECRET_SLOT_KEY = 'secret_chat'
+/** info 里占下这个槽位的时间 */
+export const SECRET_SLOT_AT_KEY = 'secret_chat_at'
+/** 占着槽位的秘密聊天多久还没建出来就算失败了，可以让给别的 */
+export const SECRET_SLOT_GRACE_MS = 60_000
 /** 一次最多返回多少个提交 */
 export const COMMITS_PAGE = 100
 const RETRY_BASE_MS = 1000
@@ -112,6 +117,8 @@ export type CallState = {
  */
 export type GroupParticipant = {
   device_id: string
+  /** 每次加入不同：重新加入之前发出的 SFU 操作据此作废（旧版本写下的没有） */
+  join?: string
   session_id: string | null
   tracks: Partial<Record<CallSlot, { name: string; mid: string }>>
   muted: boolean
@@ -281,7 +288,7 @@ export function callRandomId(callId: string): number {
 
 /** 被置顶消息的摘要：文本截断，媒体消息见 summarizeMedia */
 export function excerpt(row: MessageRow): PinExcerpt {
-  if (row.kind === 'text') return { kind: 'text', text: row.text!.slice(0, EXCERPT_LENGTH) }
+  if (row.kind === 'text') return { kind: 'text', text: safeSlice(row.text!, EXCERPT_LENGTH) }
   return summarizeMedia(JSON.parse(row.media!) as Media[])
 }
 

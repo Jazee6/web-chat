@@ -286,7 +286,13 @@ describe('P1-4, P1-9 & P2-1: 未读保护、静音/加密推送与零写入优�
       edit_date: 2000,
     }
     expect(
-      pickPush([{ type: 'update_message', message: editedCipher }], { top_seq: 2, last_read_seq: 1, chat_pts: 3 }, 2, 'a', true),
+      pickPush(
+        [{ type: 'update_message', message: editedCipher }],
+        { top_seq: 2, last_read_seq: 1, chat_pts: 3 },
+        { chat_pts: 2, top_seq: 2 },
+        'a',
+        true,
+      ),
     ).toBeNull()
   })
 

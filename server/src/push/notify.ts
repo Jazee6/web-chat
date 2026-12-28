@@ -1,8 +1,9 @@
 // 推送通知的判定与文案：哪条消息推送、推给谁、显示什么。纯函数，由 UserDO 调用。
 // 见 docs/architecture/04-realtime-and-fanout.md § Web Push
 import { isMissedCall, messageUserIds, summarizeMedia, type ChatKind, type Message } from 'shared/protocol'
-import { describeAction, describeMedia, describeRecall } from 'shared/text'
+import { describeAction, describeMedia, describeRecall, safeSlice } from 'shared/text'
 import type { FanoutEvent } from '../chat-do'
+import { alreadyMerged } from '../dialog'
 
 /** 推送服务的域名（含子域名）。订阅的 endpoint 只能指向这些，免得被拿来让 UserDO 向任意地址发请求 */
 const PUSH_HOSTS = ['fcm.googleapis.com', 'updates.push.services.mozilla.com', 'push.apple.com', 'notify.windows.com']
@@ -43,23 +44,29 @@ function notifies(m: Message, selfId: string): boolean {
   }
 }
 
+/** 对话行应用到了哪里 */
+export type Applied = { chat_pts: number; top_seq: number }
+
 /**
  * 一批扇出事件里要推送的消息（每个会话只推一次）：
  * - 有要推送的新消息：推最新的一条；
  * - 否则，对话的最后一条消息被撤回或编辑（摘要随之变化，对话行的 chat_pts 前移到了这条变更）、且仍未读：静默替换原通知。
  *   回应不改变摘要，不推。关闭了通知预览时通知里本来就没有正文，不推。
- * pts 不大于 appliedPts（应用这批事件之前对话行的 chat_pts）的事件已经处理过，是扇出重试，不再推送。
+ * 应用这批事件之前（applied）就已经处理过的是扇出重试，不再推送。
  * 静音的对话（onlyMentions）只推提及我（或回复我）的新消息，不做静默替换
  */
 export function pickPush(
   events: FanoutEvent[],
   dialog: { top_seq: number; last_read_seq: number; chat_pts: number },
-  appliedPts: number,
+  applied: Applied,
   selfId: string,
   preview: boolean,
   onlyMentions = false,
 ): { message: Message; silent: boolean } | null {
-  const fresh = events.flatMap((e) => (e.type !== 'peer_read' && e.type !== 'chat_deleted' && e.message.pts > appliedPts ? [e] : []))
+  const fresh = events.flatMap((e) => {
+    if (e.type === 'peer_read' || e.type === 'chat_deleted') return []
+    return (e.type === 'new_message' ? !alreadyMerged(e.message, applied) : e.message.pts > applied.chat_pts) ? [e] : []
+  })
   const unread = (m: Message) => m.seq > dialog.last_read_seq
   const latest = (ms: Message[]) => ms.reduce<Message | null>((a, m) => (a && a.seq > m.seq ? a : m), null)
 
@@ -112,7 +119,7 @@ export function renderNotification(
   if (!preview) return { title, body: `${prefix}New message` }
   switch (m.kind) {
     case 'text':
-      return { title, body: prefix + m.text.slice(0, BODY_LENGTH) }
+      return { title, body: prefix + safeSlice(m.text, BODY_LENGTH) }
     case 'media':
       return { title, body: prefix + describeMedia(summarizeMedia(m.media)) }
     case 'service':

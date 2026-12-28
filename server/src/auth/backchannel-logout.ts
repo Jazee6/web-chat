@@ -39,6 +39,10 @@ async function verifyLogoutToken(token: string, env: Env): Promise<LogoutClaims 
 /** 被 IdP 结束的 session 的 token 前缀。cookie 里的 token 带签名，不可能是它，所以这样的 session 再也用不了 */
 const ENDED = 'ended:'
 
+/** IdP 重试通知时，多久之内作废的 session 还要再通知一次 UserDO */
+const RETRY_WINDOW_MS = 24 * 60 * 60 * 1000
+const NOTIFY_ATTEMPTS = 3
+
 /**
  * 带 sid 时只结束那次 IdP 登录对应的设备，否则结束该用户的所有设备。
  * 后者只结束通知签发之前登录的：重放的通知不会把之后重新登录的设备踢掉，所以不必记录 jti。
@@ -47,9 +51,10 @@ const ENDED = 'ended:'
  * 被移除的设备没有这一行，要清空（见 06 § 会话与设备）
  */
 async function endSessions(db: D1Database, { sub, sid, iat }: LogoutClaims) {
-  const now = new Date().toISOString()
-  const where = ['expiresAt > ?']
-  const params = [now, now]
+  const now = new Date()
+  // 近期已经作废过的也算：上次可能在通知 UserDO 时失败，由 IdP 重试
+  const where = [`(expiresAt > ? OR (token = '${ENDED}' || id AND expiresAt > ?))`]
+  const params = [now.toISOString(), now.toISOString(), new Date(now.getTime() - RETRY_WINDOW_MS).toISOString()]
   if (sub) {
     where.push('userId IN (SELECT userId FROM account WHERE providerId = ? AND accountId = ?)')
     params.push(PROVIDER_ID, sub)
@@ -62,10 +67,24 @@ async function endSessions(db: D1Database, { sub, sid, iat }: LogoutClaims) {
     params.push(new Date((iat + 1) * 1000).toISOString())
   }
   const { results } = await db
-    .prepare(`UPDATE session SET token = '${ENDED}' || id, expiresAt = ? WHERE ${where.join(' AND ')} RETURNING id, userId`)
+    .prepare(`UPDATE session SET token = '${ENDED}' || id, expiresAt = min(expiresAt, ?) WHERE ${where.join(' AND ')} RETURNING id, userId`)
     .bind(...params)
     .all<{ id: string; userId: string }>()
   return results
+}
+
+/** 让 UserDO 断开这些设备，可重复；短暂的失败就地重试 */
+async function notifyUser(env: Env, userId: string, deviceIds: string[]): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await env.USER.getByName(userId).onSessionsEnded(userId, deviceIds)
+      return true
+    } catch (e) {
+      console.error('logout notify failed', { user_id: userId, attempt, error: String(e) })
+      if (attempt === NOTIFY_ATTEMPTS) return false
+      await scheduler.wait(attempt * 200)
+    }
+  }
 }
 
 /**
@@ -79,12 +98,17 @@ export const backchannelLogout = new Hono<{ Bindings: Env }>().post('/backchanne
   if (!claims) return c.json({ error: 'invalid_request' }, 400)
 
   const devices = Map.groupBy(await endSessions(c.env.DIRECTORY, claims), (s) => s.userId)
-  for (const [userId, sessions] of devices) {
-    await c.env.USER.getByName(userId).onSessionsEnded(
-      userId,
-      sessions.map((s) => s.id),
-    )
-  }
+  const notified = await Promise.all(
+    [...devices].map(([userId, sessions]) =>
+      notifyUser(
+        c.env,
+        userId,
+        sessions.map((s) => s.id),
+      ),
+    ),
+  )
+  // session 已经作废，但设备的连接还在：让 IdP 重试
+  if (notified.includes(false)) return c.json({ error: 'server_error' }, 500)
   return c.body(null, 204)
 })
 

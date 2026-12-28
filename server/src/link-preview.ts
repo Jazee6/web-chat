@@ -3,6 +3,7 @@
 import { Hono } from 'hono'
 import * as v from 'valibot'
 import { LinkPreviewRequest, MAX_LINK_TITLE_LENGTH, type LinkMeta } from 'shared/protocol'
+import { safeSlice } from 'shared/text'
 import { sameOriginAuth } from './http-auth'
 import { isolateLimiter } from './rate-limit'
 
@@ -101,7 +102,7 @@ function decodeEntities(s: string): string {
 function cleanTitle(s: string | null): string | null {
   if (!s) return null
   const t = decodeEntities(s).replace(/\s+/g, ' ').trim()
-  return t ? t.slice(0, MAX_LINK_TITLE_LENGTH) : null
+  return t ? safeSlice(t, MAX_LINK_TITLE_LENGTH) : null
 }
 
 /**

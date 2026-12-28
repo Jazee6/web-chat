@@ -79,7 +79,8 @@ export async function pushTo(sql: Sql, send: SendPush, devices: PushDevice[], pa
       }
       if (status >= 200 && status < 300) return
       if (status !== 404 && status !== 410) return console.error('push rejected', { status })
-      sql.run('UPDATE devices SET push = NULL WHERE id = ?', device.id)
+      // 推送期间设备可能已经换了新的订阅
+      sql.run('UPDATE devices SET push = NULL WHERE id = ? AND push = ?', device.id, device.push)
     }),
   )
 }

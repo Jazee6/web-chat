@@ -244,9 +244,8 @@ describe('扇出重试', () => {
     // 让投递失败一次：A 进入重试队列
     const fail = { on: true }
     await inChat(chatId, (o) => {
-      const target = o as unknown as { deliver: (userId: string, events: unknown[]) => Promise<void> }
-      const deliver = target.deliver.bind(o)
-      target.deliver = async (userId, events) => {
+      const { deliver } = o.fanout
+      o.fanout.deliver = async (userId, events) => {
         if (fail.on) throw new Error('down')
         return deliver(userId, events)
       }
@@ -276,12 +275,7 @@ describe('扇出重试', () => {
     await ca.call('messages.send', { chat_id: chatId, random_id: randomId(), text: 'first' })
     const writes = (backlog: number) =>
       inChat(chatId, async (o, state) => {
-        const target = o as unknown as {
-          deliver: () => Promise<void>
-          enqueueRetry: (userId: string, events: unknown[]) => Promise<void>
-          retryFanout: (now: number) => Promise<void>
-        }
-        target.deliver = async () => {
+        o.fanout.deliver = async () => {
           throw new Error('down')
         }
         o.sql.run('DELETE FROM fanout_outbox')
@@ -289,8 +283,8 @@ describe('扇出重试', () => {
         for (let i = 0; i < backlog; i++) queueRetry(o, b.id, [{ type: 'peer_read', max_seq: i }], { nextAt: Date.now() + 60_000 })
         await state.storage.setAlarm(Date.now() + 60_000)
         const before = o.sql.rowsWritten
-        await target.enqueueRetry(b.id, [{ type: 'peer_read', max_seq: 1 }])
-        await target.retryFanout(Date.now() + 10_000)
+        await o.fanout.queue(b.id, [{ type: 'peer_read', max_seq: 1 }])
+        await o.fanout.retry(Date.now() + 10_000)
         return o.sql.rowsWritten - before
       })
     expect(await writes(30)).toBe(await writes(1))

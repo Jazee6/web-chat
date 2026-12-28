@@ -34,7 +34,6 @@ import {
   type CallLog,
   type ClaimedKeyPackage,
   type DeviceInfo,
-  type DialogStatus,
   type GroupCall,
   type IceServer,
   type LinkPreview,
@@ -54,32 +53,32 @@ import {
 import { inviteCodeOf, linkOnly } from 'shared/text'
 import { STUN_ONLY, TURN_TTL_S, fetchIceServers } from './calls'
 import type { ChatSnapshot, Content, FanoutEvent, Wrote } from './chat-do'
+import { retryDelay } from './chat-helpers'
+import { mergeEvents } from './dialog'
 import { STICKER_NAMES, copyMedia, copyObject, copyPreview, deleteR2Keys, mediaKeys, objectExists, ownsKey, previewKeys } from './media'
 import { fetchPushContext, pushTo, ringRecord, unreadTotal, type SendPush } from './push/deliver'
-import { isPushService, mentionedUsers, pickPush, renderNotification } from './push/notify'
+import { isPushService, mentionedUsers, pickPush, renderNotification, type Applied } from './push/notify'
 import { Vapid, pushTopic, sendWebPush } from './push/webpush'
 import { LOOKUP_LIMIT, RARE_LIMIT, RateLimiter, WRITE_LIMIT, type Limit } from './rate-limit'
 import { err, ok, pool, type Result } from './result'
 import { Sql, migrate } from './sql'
 import {
+  ANNOUNCE_KEY,
   DEPTH_LIMIT,
   DEVICE_HEADER,
+  GONE_KEY,
   LOCATION_HEADER,
+  MAX_RETRIES,
   PUSH_TTL_S,
   REVOKED_TTL_MS,
   STALE_MS,
   USER_HEADER,
   USER_MIGRATIONS,
   WATCH_CONCURRENCY,
-  addsMe,
   approximate,
-  isNonReadClearingService,
-  missedBy,
-  nextStatus,
   parseLocation,
   reply,
   toDialog,
-  toPreview,
   toRelation,
   toSticker,
   toStickerChange,
@@ -93,6 +92,8 @@ import {
   type ExactPresence,
   type Handlers,
   type RelationRow,
+  type Retry,
+  type RetryKey,
   type SessionRow,
   type StickerRow,
 } from './user-helpers'
@@ -318,7 +319,7 @@ export class UserDO extends DurableObject<Env> {
    */
   private async defer(d: Deferred): Promise<boolean> {
     try {
-      if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now())
+      await this.armAlarm(Date.now())
     } catch {
       return false
     }
@@ -326,7 +327,13 @@ export class UserDO extends DurableObject<Env> {
     return true
   }
 
-  /** 按到达顺序重做留下的请求，每个只回复一次；连接已经断开的不再重做，客户端重连后自己重发 */
+  /** 只有一个 Alarm，重做请求与重发通知共用：只在需要更早时改（每次 setAlarm 计 1 行写入） */
+  private async armAlarm(at: number) {
+    const current = await this.ctx.storage.getAlarm()
+    if (current === null || current > at) await this.ctx.storage.setAlarm(at)
+  }
+
+  /** 按到达顺序重做留下的请求，每个只回复一次；连接已经断开的不再重做，客户端重连后自己重发。然后重发失败的通知 */
   override async alarm() {
     const batch = this.deferred
     this.deferred = []
@@ -339,6 +346,37 @@ export class UserDO extends DurableObject<Env> {
         console.error('method retry failed', { method: d.m, error: String(e) })
         reply(d.ws, d.id, err('internal'))
       }
+    }
+    await this.runRetries(Date.now())
+  }
+
+  /** 发给 ChatDO 的通知失败了：记进 meta（实例被逐出后仍在），到时由 Alarm 重发；连续失败 MAX_RETRIES 次后放弃 */
+  private async retryLater(key: RetryKey, task: Omit<Retry, 'at' | 'attempts'>, attempts: number) {
+    if (attempts >= MAX_RETRIES) return console.error('retry gave up', { key })
+    const at = Date.now() + retryDelay(attempts)
+    this.sql.run(
+      'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+      key,
+      JSON.stringify({ ...task, at, attempts: attempts + 1 } satisfies Retry),
+    )
+    await this.armAlarm(at)
+  }
+
+  private async runRetries(now: number) {
+    for (const { key, value } of this.sql.all<{ key: RetryKey; value: string }>(
+      'SELECT key, value FROM meta WHERE key IN (?, ?)',
+      GONE_KEY,
+      ANNOUNCE_KEY,
+    )) {
+      const { at, attempts, user_id, call } = JSON.parse(value) as Retry
+      if (at > now) {
+        await this.armAlarm(at)
+        continue
+      }
+      if (key === ANNOUNCE_KEY) await this.announceDevices(user_id, attempts)
+      else if (call) await this.reportGone(user_id, call, attempts)
+      // 又失败了的已经换成下一次的记录，不会被删掉
+      this.sql.run('DELETE FROM meta WHERE key = ? AND value = ?', key, value)
     }
   }
 
@@ -400,24 +438,40 @@ export class UserDO extends DurableObject<Env> {
     // 通话所在的设备断开了：ChatDO 开始等它认领回来。同一设备已经有了新连接（顶替了旧连接、或旧连接的关闭迟到）时
     // 不算断开，否则新连接认领之后又会被这里重新计时
     const call = this.callMeta()
-    const replaced = this.ctx.getWebSockets(a.device_id).some((other) => other !== ws)
-    if (call?.device_id === a.device_id && !replaced) {
+    if (call?.device_id === a.device_id) this.ctx.waitUntil(this.reportGone(a.user_id, { ...call, device_id: a.device_id }))
+  }
+
+  /** 这台设备还有没断开的连接 */
+  private connected(deviceId: string): boolean {
+    return this.ctx.getWebSockets(deviceId).some((ws) => ws.readyState === WebSocket.OPEN && !this.gone.has(ws))
+  }
+
+  /**
+   * 告诉 ChatDO 通话所在的设备断开了。设备已经连回来、或通话已经换了时什么都不做。
+   * 失败时稍后重发：ChatDO 不知道的话，通话会一直占着双方的忙线
+   */
+  private async reportGone(userId: string, call: CallMeta & { device_id: string }, attempts = 0) {
+    const cur = this.callMeta()
+    if (cur?.call_id !== call.call_id || cur.device_id !== call.device_id || this.connected(call.device_id)) return
+    try {
       const chat = this.chat(call.chat_id)
-      this.ctx.waitUntil(
-        (isGroupChatId(call.chat_id)
-          ? chat.groupDeviceGone(call.chat_id, a.user_id, a.device_id, call.call_id)
-          : chat.deviceGone(call.chat_id, a.user_id, a.device_id, call.call_id)
-        ).catch((e: unknown) => console.error('call device gone failed', { error: String(e) })),
-      )
+      if (isGroupChatId(call.chat_id)) await chat.groupDeviceGone(call.chat_id, userId, call.device_id, call.call_id)
+      else await chat.deviceGone(call.chat_id, userId, call.device_id, call.call_id)
+    } catch (e) {
+      console.error('call device gone failed', { chat_id: call.chat_id, attempts, error: String(e) })
+      await this.retryLater(GONE_KEY, { user_id: userId, call }, attempts)
     }
   }
 
   // ---------- 在线状态 ----------
 
-  /** 至少一台设备在前台即在线；否则取各设备最后一次在前台的时间与落盘值中较晚的 */
+  /** 至少一台设备在前台即在线；否则取各设备（包括已经断开的）最后一次在前台的时间与落盘值中较晚的 */
   private presence(sockets = this.ctx.getWebSockets()): ExactPresence {
     const now = Date.now()
-    let lastSeen = this.sql.one<{ value: number }>("SELECT value FROM meta WHERE key = 'last_seen'")?.value ?? 0
+    let lastSeen = Math.max(
+      this.sql.one<{ value: number }>("SELECT value FROM meta WHERE key = 'last_seen'")?.value ?? 0,
+      this.sql.one<{ at: number | null }>('SELECT max(last_active_at) AS at FROM devices')?.at ?? 0,
+    )
     for (const ws of sockets) {
       const activity = this.activity(ws, now)
       if (activity.online) return { status: 'online' }
@@ -435,6 +489,12 @@ export class UserDO extends DurableObject<Env> {
     if (!a.visible) return { online: false, last_active: a.hidden_at }
     const alive = Math.max(this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? 0, a.since)
     return { online: now - alive < STALE_MS, last_active: alive }
+  }
+
+  /** 在前台的设备 */
+  private foreground(now: number): Set<string> {
+    const sockets = this.ctx.getWebSockets().filter((ws) => this.activity(ws, now).online)
+    return new Set(sockets.map((ws) => (ws.deserializeAttachment() as Attachment).device_id))
   }
 
   /**
@@ -1107,11 +1167,8 @@ export class UserDO extends DurableObject<Env> {
       const check = this.checkCallChat(chat_id, me.user_id)
       if (!check.ok) return check
       if (this.blocksPeer(chat_id, me.user_id)) return err('blocked')
-      if (this.callPending && this.callPending !== chat_id) return err('busy')
-      const cur = this.callMeta()
       // 同一个会话里的由 ChatDO 判断：可能是重放，也可能是对方正在呼叫我
-      if (cur && cur.chat_id !== chat_id && (await this.liveCall(cur, me.user_id))) return err('busy')
-      if (this.callPending && this.callPending !== chat_id) return err('busy')
+      if (await this.busy(me.user_id, chat_id)) return err('busy')
       this.holdCall(chat_id)
       try {
         // 签发 TURN 凭据要访问外部接口，与呼叫同时进行
@@ -1120,7 +1177,7 @@ export class UserDO extends DurableObject<Env> {
         if (!res.ok) return res
         const call = res.r
         if (call.state !== 'ended' && call.caller_id === me.user_id) {
-          this.putCallMeta({ chat_id, call_id, device_id: me.device_id })
+          this.enterCall(me, chat_id, call_id)
           this.emit(this.ctx.getWebSockets(), [{ type: 'call', call }])
         }
         return ok({ call, ice_servers: await ice })
@@ -1132,16 +1189,13 @@ export class UserDO extends DurableObject<Env> {
     'calls.accept': async (me, { chat_id, call_id }) => {
       const check = this.checkCallChat(chat_id, me.user_id)
       if (!check.ok) return check
-      if (this.callPending && this.callPending !== chat_id) return err('busy')
-      const cur = this.callMeta()
-      if (cur && cur.call_id !== call_id && (await this.liveCall(cur, me.user_id))) return err('busy')
-      if (this.callPending && this.callPending !== chat_id) return err('busy')
+      if (await this.busy(me.user_id, chat_id, call_id)) return err('busy')
       this.holdCall(chat_id)
       try {
         const ice = this.iceServers().catch(() => STUN_ONLY)
         const res = await this.chat(chat_id).acceptCall(chat_id, me.user_id, me.device_id, call_id)
         if (!res.ok) return res
-        this.putCallMeta({ chat_id, call_id, device_id: me.device_id })
+        this.enterCall(me, chat_id, call_id)
         // 其余设备停止响铃
         this.emit(this.ctx.getWebSockets(), [{ type: 'call', call: res.r }])
         return ok({ call: res.r, ice_servers: await ice })
@@ -1153,9 +1207,9 @@ export class UserDO extends DurableObject<Env> {
     'calls.end': async (me, { chat_id, call_id }) => {
       const check = this.checkCallChat(chat_id, me.user_id)
       if (!check.ok) return check
-      const res = await this.chat(chat_id).endCall(chat_id, me.user_id, call_id)
+      const res = await this.chat(chat_id).endCall(chat_id, me.user_id, me.device_id, call_id)
       if (!res.ok) return res
-      this.dropCallMeta(call_id)
+      this.leaveCall(me, call_id)
       if (res.r) this.emit(this.ctx.getWebSockets(), [{ type: 'call', call: res.r }])
       return ok(null)
     },
@@ -1199,16 +1253,13 @@ export class UserDO extends DurableObject<Env> {
     'group_calls.join': async (me, { chat_id, call_id }) => {
       const check = this.checkChat(chat_id, me.user_id)
       if (!check.ok) return check
-      if (this.callPending && this.callPending !== chat_id) return err('busy')
-      const cur = this.callMeta()
-      if (cur && cur.chat_id !== chat_id && (await this.liveCall(cur, me.user_id))) return err('busy')
-      if (this.callPending && this.callPending !== chat_id) return err('busy')
+      if (await this.busy(me.user_id, chat_id)) return err('busy')
       this.holdCall(chat_id)
       try {
         const ice = this.iceServers().catch(() => STUN_ONLY)
         const res = await this.chat(chat_id).joinGroupCall(chat_id, me.user_id, me.device_id, call_id)
         if (!res.ok) return res
-        this.putCallMeta({ chat_id, call_id: res.r.call_id, device_id: me.device_id })
+        this.enterCall(me, chat_id, res.r.call_id)
         // ChatDO 的通知可能先于上面这行到达：再推一次，原来那台设备据此知道通话转走了
         this.emitGroupCall(chat_id, res.r)
         return ok({ call: res.r, ice_servers: await ice })
@@ -1218,9 +1269,9 @@ export class UserDO extends DurableObject<Env> {
     },
 
     'group_calls.leave': async (me, { chat_id, call_id }) => {
-      const res = await this.chat(chat_id).leaveGroupCall(chat_id, me.user_id, call_id)
+      const res = await this.chat(chat_id).leaveGroupCall(chat_id, me.user_id, me.device_id, call_id)
       if (!res.ok) return res
-      this.dropCallMeta(call_id)
+      this.leaveCall(me, call_id)
       return ok(null)
     },
 
@@ -1445,20 +1496,30 @@ export class UserDO extends DurableObject<Env> {
     return claimed
   }
 
-  /** 把自己现有的设备告诉所有秘密聊天；不一致的由它们通知成员设备 */
-  private async announceDevices(selfId: string) {
+  /** 把自己现有的设备告诉所有秘密聊天；不一致的由它们通知成员设备。有一个没送到就稍后全部重发（没有变化的不写入） */
+  private async announceDevices(selfId: string, attempts = 0) {
     const chats = this.sql
       .all<{ chat_id: string }>("SELECT chat_id FROM dialogs WHERE kind = 'secret' AND status = 'member'")
       .map((r) => r.chat_id)
     if (chats.length === 0) return
-    const devices = await this.secretDevices(selfId)
-    await pool(chats, WATCH_CONCURRENCY, async (chatId) => {
-      try {
-        await this.chat(chatId).setSecretDevices(chatId, selfId, devices)
-      } catch (e) {
-        console.error('announce devices failed', { chat_id: chatId, error: String(e) })
-      }
-    })
+    let failed = false
+    const fail = (e: unknown, chatId?: string) => {
+      failed = true
+      console.error('announce devices failed', { chat_id: chatId, attempts, error: String(e) })
+    }
+    try {
+      const devices = await this.secretDevices(selfId)
+      await pool(chats, WATCH_CONCURRENCY, async (chatId) => {
+        try {
+          await this.chat(chatId).setSecretDevices(chatId, selfId, devices)
+        } catch (e) {
+          fail(e, chatId)
+        }
+      })
+    } catch (e) {
+      fail(e)
+    }
+    if (failed) await this.retryLater(ANNOUNCE_KEY, { user_id: selfId }, attempts)
   }
 
   /** 由 better-auth 在 session 删除后调用（退出登录）：这台设备不再算数，秘密聊天随之把它移出组 */
@@ -1531,6 +1592,32 @@ export class UserDO extends DurableObject<Env> {
     if (this.callMeta()?.call_id === callId) this.sql.run("DELETE FROM meta WHERE key = 'call'")
   }
 
+  /**
+   * 自己是否在别的通话里（或正在发起、加入）：给了 callId 时别的通话指它以外的，否则指 chatId 以外的会话里的。
+   * 向 ChatDO 核实期间可能又记下了另一个通话，所以核实完重新看一遍
+   */
+  private async busy(selfId: string, chatId: string, callId?: string): Promise<boolean> {
+    for (;;) {
+      if (this.callPending && this.callPending !== chatId) return true
+      const cur = this.callMeta()
+      if (!cur || (callId ? cur.call_id === callId : cur.chat_id === chatId)) return false
+      if (await this.liveCall(cur, selfId)) return true
+    }
+  }
+
+  /** 记下自己的设备在通话里（1 行写入）；等 ChatDO 期间设备已经断开的，立即补报 */
+  private enterCall(me: Attachment, chatId: string, callId: string) {
+    const call = { chat_id: chatId, call_id: callId, device_id: me.device_id }
+    this.putCallMeta(call)
+    if (!this.connected(me.device_id)) this.ctx.waitUntil(this.reportGone(me.user_id, call))
+  }
+
+  /** 这台设备不在通话里了；通话在自己别的设备上时不动 */
+  private leaveCall(me: Attachment, callId: string) {
+    const device = this.callMeta()?.device_id
+    if (!device || device === me.device_id) this.dropCallMeta(callId)
+  }
+
   /** 向 ChatDO 核实记下的通话还在进行；已经结束（通知丢了）的顺带清掉 */
   private async liveCall(cur: CallMeta, selfId: string): Promise<Call | GroupCall | null> {
     const chat = this.chat(cur.chat_id)
@@ -1556,10 +1643,7 @@ export class UserDO extends DurableObject<Env> {
    */
   async onCall(call: Call): Promise<'ok' | 'busy'> {
     if (call.state === 'ringing') {
-      if (this.callPending && this.callPending !== call.chat_id) return 'busy'
-      const cur = this.callMeta()
-      if (cur && cur.call_id !== call.call_id && (await this.liveCall(cur, call.callee_id))) return 'busy'
-      if (this.callPending && this.callPending !== call.chat_id) return 'busy'
+      if (await this.busy(call.callee_id, call.chat_id, call.call_id)) return 'busy'
       this.putCallMeta({ chat_id: call.chat_id, call_id: call.call_id, device_id: null })
       this.emit(this.ctx.getWebSockets(), [{ type: 'call', call }])
       this.ctx.waitUntil(this.ring(call).catch((e: unknown) => console.error('ring push failed', { error: String(e) })))
@@ -1605,9 +1689,12 @@ export class UserDO extends DurableObject<Env> {
   /** 来电推送：通知一直显示到被处理；记下推过（1 行），通话记录到达时据此替换它 */
   private async ring(call: Call) {
     const now = Date.now()
-    if (this.ctx.getWebSockets().some((ws) => this.activity(ws, now).online)) return
+    if (this.foreground(now).size > 0) return
     const { devices, names } = await fetchPushContext(this.sql, this.env, call.callee_id, [call.caller_id], now)
     if (devices.length === 0) return
+    // 查 D1 期间可能已经接听、拒绝或取消了
+    const cur = this.callMeta()
+    if (cur?.call_id !== call.call_id || cur.device_id !== null) return
     const payload: PushPayload = {
       chat_id: call.chat_id,
       seq: 0,
@@ -1785,11 +1872,11 @@ export class UserDO extends DurableObject<Env> {
 
   /** ChatDO 扇出调用（含重试）；必须幂等。扇出从不包含自己发的消息 */
   async onChatEvents(chatId: string, userId: string, events: FanoutEvent[], chat: ChatSnapshot): Promise<void> {
-    const appliedPts = this.sql.one<{ chat_pts: number }>('SELECT chat_pts FROM dialogs WHERE chat_id = ?', chatId)?.chat_pts ?? 0
+    const applied = this.sql.one<Applied>('SELECT chat_pts, top_seq FROM dialogs WHERE chat_id = ?', chatId) ?? { chat_pts: 0, top_seq: 0 }
     this.broadcast(this.applyEvents(chatId, userId, events, chat))
     // ChatDO 在等这次调用返回，推送不能拖慢扇出
     this.ctx.waitUntil(
-      this.notify(chatId, userId, events, chat, appliedPts).catch((e: unknown) =>
+      this.notify(chatId, userId, events, chat, applied).catch((e: unknown) =>
         console.error('push failed', { chat_id: chatId, error: String(e) }),
       ),
     )
@@ -1801,19 +1888,23 @@ export class UserDO extends DurableObject<Env> {
    * 没有任何设备在前台时，把这批事件里该推送的消息推给有订阅的设备。
    * 设备以 D1 中未过期的 session 为准：session 已失效的设备与推送服务报告失效的订阅都清除（每台 1 行）
    */
-  private async notify(chatId: string, selfId: string, events: FanoutEvent[], chat: ChatSnapshot, appliedPts: number) {
+  private async notify(chatId: string, selfId: string, events: FanoutEvent[], chat: ChatSnapshot, applied: Applied) {
     const now = Date.now()
-    if (this.ctx.getWebSockets().some((ws) => this.activity(ws, now).online)) return
+    // 推过来电通知的，通话记录不推送时（在另一台设备上接听或拒绝，或静音的对话里的未接来电）静默替换掉它，
+    // 免得"来电"一直留在通知中心里。有设备在前台时也要替换：来电通知是在那之前推的
+    const ring = ringRecord(this.sql, events, selfId)
+    const front = this.foreground(now)
+    if (front.size > 0 && !ring) return
     const dialog = this.sql.one<DialogRow>('SELECT * FROM dialogs WHERE chat_id = ?', chatId)
     if (!dialog || dialog.status === 'deleted') return
     const { notification_preview: preview } = this.settings()
     // 静音的对话只推提及我的新消息，撤回、编辑的静默替换也不推
-    // 推过来电通知的，通话记录不推送时（接听、拒绝，或静音的对话里的未接来电）静默替换掉它，免得"来电"一直留在通知中心里
-    const ring = ringRecord(this.sql, events, selfId)
-    const pick =
-      pickPush(events, dialog, appliedPts, selfId, preview, dialog.muted_until > now) ?? (ring && { message: ring, silent: true })
+    const picked = front.size > 0 ? null : pickPush(events, dialog, applied, selfId, preview, dialog.muted_until > now)
+    const pick = picked ?? (ring && { message: ring, silent: true })
     if (!pick) return
-    const { devices, names } = await fetchPushContext(this.sql, this.env, selfId, mentionedUsers(pick.message), now)
+    const context = await fetchPushContext(this.sql, this.env, selfId, mentionedUsers(pick.message), now)
+    const { names } = context
+    const devices = context.devices.filter((d) => !front.has(d.id))
     if (devices.length === 0) return
     const { title, body } = renderNotification(pick.message, chat, selfId, names, preview)
     const payload: PushPayload = { chat_id: chatId, seq: pick.message.seq, title, body, badge: unreadTotal(this.sql), silent: pick.silent }
@@ -1824,15 +1915,7 @@ export class UserDO extends DurableObject<Env> {
     })
   }
 
-  /**
-   * 把一批会话事件合并进对话行（至多 1 行写入），返回要推给在线设备的更新。
-   * - 新消息：已应用过的（pts ≤ 本行 chat_pts）直接跳过，保证重试幂等。
-   * - 编辑 / 撤回 / 回应：总是推给在线设备（客户端按 pts 去重）；只有改变了最后一条消息的摘要时才写对话行，
-   *   这时连同 chat_pts 一起前移，迟到的原消息重试不会把旧内容写回摘要。回应不改变摘要，所以从不写对话行
-   * - 已读回执：只在前移时写入。
-   * - 提及：别人的新消息提及我（或回复我）时记下；读到、自己发出消息（发送即已读）后移除，提及我的消息被撤回时也移除。
-   * 置顶、静音照搬原行；自己发出消息、或离开群组变成只读对话时清空草稿。
-   */
+  /** 把一批会话事件合并进对话行（见 mergeEvents；至多 1 行写入，加上最近通话），返回要推给在线设备的更新 */
   private applyEvents(chatId: string, selfId: string, events: FanoutEvent[], chat: ChatSnapshot, fromSelf = false): Update[] {
     const cur = this.sql.one<DialogRow>('SELECT * FROM dialogs WHERE chat_id = ?', chatId)
     // 对方删除了秘密聊天：对话一并删除，留下墓碑（1 行）
@@ -1840,110 +1923,12 @@ export class UserDO extends DurableObject<Env> {
       if (!cur || cur.status === 'deleted') return []
       return [this.writeDialogState(this.tombstone(cur))]
     }
-    const changes = events
-      .flatMap((e) => (e.type === 'peer_read' || e.type === 'chat_deleted' ? [] : [e]))
-      .sort((a, b) => a.message.pts - b.message.pts)
-    const peerRead = Math.max(0, ...events.map((e) => (e.type === 'peer_read' ? e.max_seq : 0)))
+    const merged = mergeEvents(cur, { chatId, selfId, events, chat, fromSelf })
+    const pushes = merged.changes.map((ev): Update => ({ k: 'chat', chat_id: chatId, pts: ev.message.pts, pts_count: 1, ev }))
+    const callUpdates = this.logCalls(merged.calls)
+    if (!merged.dialog) return [...pushes, ...callUpdates]
 
-    // 对方已读只更新已有的对话行
-    let dirty = cur !== undefined && peerRead > cur.peer_read_seq
-    let topSeq = cur?.top_seq ?? 0
-    let preview = cur?.top_preview ?? null
-    let chatPts = cur?.chat_pts ?? 0
-    let lastRead = cur?.last_read_seq ?? 0
-    let status: DialogStatus = cur?.status ?? 'member'
-    let draft = cur?.draft ?? null
-    let mentions = cur?.mentions ? (JSON.parse(cur.mentions) as number[]) : []
-    const pushes: Update[] = []
-    const calls: CallLog[] = []
-
-    for (const ev of changes) {
-      const m = ev.message
-      if (ev.type === 'new_message') {
-        // 仅当他人后发的消息先扇入、自己这条消息尚未推进 lastRead 时补做（重复提交同 random_id 仍 0 写入）
-        const outOfOrderSelf = fromSelf && m.sender_id === selfId && m.pts <= chatPts && m.seq > lastRead
-        if (m.pts <= chatPts && !outOfOrderSelf) continue
-        if (m.seq > topSeq) {
-          topSeq = m.seq
-          preview = JSON.stringify(toPreview(m))
-        }
-        // 发送即已读；发出的就不再是草稿（贴纸消息除外：点选贴纸不动输入框里的文字）。
-        // 通话记录、群组通话、后台自动秘密聊天设备维护不能清空此前未读：只在之前消息都已读过时才前移
-        if (isNonReadClearingService(m)) {
-          if (!missedBy(m, selfId) && lastRead === m.seq - 1) lastRead = m.seq
-        } else if (m.sender_id === selfId) {
-          lastRead = Math.max(lastRead, m.seq)
-        } else if (addsMe(m, selfId)) {
-          // 被拉进群（新加入，或被拉回）：之前的历史看得到但不算未读，只有拉我进群的这条
-          lastRead = Math.max(lastRead, m.seq - 1)
-        }
-        if (
-          m.sender_id === selfId &&
-          (m.kind === 'text' || m.kind === 'cipher' || (m.kind === 'media' && m.media[0]?.type !== 'sticker'))
-        ) {
-          draft = null
-        }
-        status = nextStatus(status, m, selfId)
-        if (status !== 'member') draft = null
-        if (ev.mentioned?.includes(selfId) && !mentions.includes(m.seq)) mentions.push(m.seq)
-        if (m.kind === 'service' && m.action.type === 'call') {
-          const peer = parsePrivateChatId(chatId)?.find((id) => id !== selfId)
-          if (peer) {
-            const { call_id, result, duration = 0 } = m.action
-            calls.push({ call_id, chat_id: chatId, seq: m.seq, peer_id: peer, caller_id: m.sender_id, result, duration, date: m.date })
-          }
-        }
-        chatPts = Math.max(chatPts, m.pts)
-        dirty = true
-      } else if (m.kind === 'recalled' && mentions.includes(m.seq)) {
-        mentions = mentions.filter((seq) => seq !== m.seq)
-        dirty = true
-      }
-      // 群组通话结束时通话记录被改写：加入过的人记进最近通话
-      if (ev.type === 'update_message' && m.kind === 'service' && m.action.type === 'group_call' && m.action.joined?.includes(selfId)) {
-        const { call_id, duration = 0 } = m.action
-        calls.push({
-          call_id,
-          chat_id: chatId,
-          seq: m.seq,
-          peer_id: m.sender_id,
-          caller_id: m.sender_id,
-          result: 'ended',
-          duration,
-          date: m.date + duration * 1000,
-        })
-      }
-      if (ev.type === 'update_message' && m.pts > chatPts && m.seq >= topSeq) {
-        const next = JSON.stringify(toPreview(m))
-        // 最后一条消息的新消息事件还没到时，以这条变更为准
-        if (m.seq > topSeq || next !== preview) {
-          topSeq = m.seq
-          preview = next
-          chatPts = m.pts
-          dirty = true
-        }
-      }
-      pushes.push({ k: 'chat', chat_id: chatId, pts: m.pts, pts_count: 1, ev })
-    }
-    const callUpdates = this.logCalls(calls)
-    if (!dirty) return [...pushes, ...callUpdates]
-
-    const row: DialogRow = {
-      chat_id: chatId,
-      kind: chat.kind,
-      title: chat.title,
-      status,
-      pts: ++this.userPts,
-      mentions: unreadMentions(JSON.stringify(mentions), lastRead),
-      top_seq: topSeq,
-      top_preview: preview,
-      chat_pts: chatPts,
-      last_read_seq: lastRead,
-      peer_read_seq: Math.max(cur?.peer_read_seq ?? 0, peerRead),
-      pinned_rank: cur?.pinned_rank ?? null,
-      muted_until: cur?.muted_until ?? 0,
-      draft,
-    }
+    const row: DialogRow = { ...merged.dialog, pts: ++this.userPts }
     this.sql.run(
       `INSERT INTO dialogs (chat_id, kind, title, status, pts, top_seq, top_preview, chat_pts, last_read_seq, peer_read_seq, draft, mentions)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)

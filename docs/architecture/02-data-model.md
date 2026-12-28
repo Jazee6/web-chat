@@ -78,7 +78,7 @@ CREATE TABLE settings (                        -- 账号级 KV：设置、隐私
   pts   INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;
 
-CREATE TABLE meta (                            -- 账号级零散状态，不参与同步：last_seen（最后上线时间）、call（当前的通话）、ring_pushed（推过来电通知的通话）
+CREATE TABLE meta (                            -- 账号级零散状态，不参与同步：last_seen（最后上线时间）、call（当前的通话）、ring_pushed（推过来电通知的通话）、retry_gone 与 retry_announce（没送到 ChatDO、等 Alarm 重发的通知）
   key   TEXT PRIMARY KEY,
   value ANY
 ) STRICT, WITHOUT ROWID;
@@ -139,7 +139,7 @@ CREATE TABLE key_packages (                    -- 秘密聊天：本账号各设
 
 ```sql
 CREATE TABLE info (                            -- 会话元数据，低频更新
-  key   TEXT PRIMARY KEY,                      -- chat_id, kind, title, invite（邀请链接的令牌）, block:{user_id}, secret_chat（私聊 DO 记录双方当前活跃秘密聊天 ID）, call（进行中的一对一通话）, group_call（进行中的群组通话），
+  key   TEXT PRIMARY KEY,                      -- chat_id, kind, title, invite（邀请链接的令牌）, block:{user_id}, secret_chat 与 secret_chat_at（私聊 DO 记录双方当前活跃秘密聊天 ID 与占下的时间）, call（进行中的一对一通话）, group_call（进行中的群组通话），
                                                -- 秘密聊天的 secret（当前纪元、组里的设备、要重新加入的设备）、devices:{user_id}（双方现有的设备）、deleted…
   value TEXT NOT NULL
 ) STRICT, WITHOUT ROWID;

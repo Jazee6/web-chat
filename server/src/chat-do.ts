@@ -50,9 +50,9 @@ import {
   FANOUT_CONCURRENCY,
   GROUP_CALL_KEY,
   INVITE_KEY,
-  OUTBOX_BATCH,
-  OUTBOX_TTL_MS,
   SECRET_KEY,
+  SECRET_SLOT_AT_KEY,
+  SECRET_SLOT_GRACE_MS,
   SECRET_SLOT_KEY,
   callRandomId,
   earliestLostAt,
@@ -60,7 +60,6 @@ import {
   hangUpResult,
   onDevice,
   randomSafeInt,
-  retryDelay,
   rowKeys,
   sameToken,
   service,
@@ -75,11 +74,10 @@ import {
   type Member,
   type MemberRow,
   type MessageRow,
-  type OutboxRow,
-  type RetryRow,
   type SecretMeta,
   type Wrote,
 } from './chat-helpers'
+import { Fanout } from './fanout'
 import { deleteR2Keys, previewKeys } from './media'
 import { RateLimiter, WRITE_LIMIT, type Limit } from './rate-limit'
 import { err, ok, pool, type Result } from './result'
@@ -113,6 +111,8 @@ export class ChatDO extends DurableObject<Env> {
   private deleted: boolean
   /** 仅私聊 ChatDO（p:min:max）使用：当前这对用户活跃的秘密聊天 ID */
   private secretSlot: string | null
+  /** 占下槽位的时间；旧版本占的没有记，为 0 */
+  private secretSlotAt = 0
   /** 表结构是否已初始化（懒迁移：只读探测未创建的 DO 时不建表、不写 KV） */
   private schemaReady: boolean
   /** 按用户限流（内存令牌桶，零存储写入） */
@@ -122,11 +122,10 @@ export class ChatDO extends DurableObject<Env> {
   /** `${sender_id}:${random_id}` → 首次写入的消息，按时间顺序插入 */
   private recent = new Map<string, { date: number; message: Message }>()
   private initializing: Promise<Result<null>> | null = null
-  /** 正在创建中的 SFU session，按 callId:userId:deviceId 去重，防止并发 publish + pull 建双 session */
+  /** 正在创建中的 SFU session，按人与加入的那一次去重，防止并发 publish + pull 建双 session */
   private sessionCreations = new Map<string, Promise<string>>()
-  /** 待扇出的事件，按目标用户合并 */
-  private pending = new Map<string, FanoutEvent[]>()
-  private flushing: Promise<void> | null = null
+  /** 扇出给成员的 UserDO；总是带上当前的会话资料，重试时送达的也是最新的群名 */
+  readonly fanout: Fanout
   /** 查看者：user_id → 过期时间。只在内存里，实例被逐出后清空，靠客户端续订补齐 */
   private viewers = new Map<string, number>()
   /** 实例启动后的第一个续订周期内，查看者名单可能不全 */
@@ -136,6 +135,13 @@ export class ChatDO extends DurableObject<Env> {
     super(ctx, env)
     this.sql = new Sql(ctx.storage.sql)
     this.sfu = new Sfu(env)
+    this.fanout = new Fanout(
+      ctx,
+      this.sql,
+      () => this.chatId,
+      async (userId, events) => this.env.USER.getByName(userId).onChatEvents(this.chatId!, userId, events, this.snapshot),
+      (at) => this.armAlarm(at),
+    )
     this.schemaReady = hasSchema(ctx.storage)
     if (!this.schemaReady) {
       this.chatId = null
@@ -166,6 +172,7 @@ export class ChatDO extends DurableObject<Env> {
     this.blockers = new Set([...info.keys()].filter((k) => k.startsWith(BLOCK_KEY)).map((k) => k.slice(BLOCK_KEY.length)))
     this.secret = info.has(SECRET_KEY) ? (JSON.parse(info.get(SECRET_KEY)!) as SecretMeta) : null
     this.secretSlot = info.get(SECRET_SLOT_KEY) ?? null
+    this.secretSlotAt = Number(info.get(SECRET_SLOT_AT_KEY) ?? 0)
     this.devices = new Map(
       [...info]
         .filter(([k]) => k.startsWith(DEVICES_KEY))
@@ -210,6 +217,10 @@ export class ChatDO extends DurableObject<Env> {
   private isMember(userId: string) {
     const m = this.members.get(userId)
     return m !== undefined && m.left_seq === null
+  }
+
+  private othersThan(userId: string): string[] {
+    return this.currentMembers().filter((id) => id !== userId)
   }
 
   private currentMembers(): string[] {
@@ -340,8 +351,10 @@ export class ChatDO extends DurableObject<Env> {
       message: this.toMessage(row, ''),
       ...(mentioned.length > 0 ? { mentioned } : {}),
     }
-    for (const userId of targets) if (toSender || userId !== senderId) this.enqueue(userId, [event])
-    this.scheduleFlush()
+    this.fanout.send(
+      [...targets].filter((id) => toSender || id !== senderId),
+      event,
+    )
     return message
   }
 
@@ -432,25 +445,39 @@ export class ChatDO extends DurableObject<Env> {
   }
 
   /**
-   * 仅由私聊 ChatDO（p:min:max）承担：原子占坑当前活跃的秘密聊天（1 行写入），防止双方并发创建两个秘密聊天，
-   * 并在拉黑期间直接拒绝（0 写入）
+   * 仅由私聊 ChatDO（p:min:max）承担：原子占坑当前活跃的秘密聊天（2 行写入），防止双方并发创建两个秘密聊天，
+   * 并在拉黑期间直接拒绝（0 写入）。占着槽位的那个没建成（创建中途失败）、或删除后没释放成功的，由新的接管
    */
   async claimSecretSlot(chatId: string, requesterId: string, secretChatId: string): Promise<Result<null>> {
     const pair = parsePrivateChatId(chatId)
     const spair = parseSecretChatId(secretChatId)
     if (!pair?.includes(requesterId) || !spair || pair[0] !== spair[0] || pair[1] !== spair[1]) return err('forbidden')
-    if (this.blockers.size > 0) return err('blocked')
-    if (this.secretSlot !== null && this.secretSlot !== secretChatId) return err('bad_request')
-    if (this.secretSlot === secretChatId) return ok(null)
-    this.putInfo({ [SECRET_SLOT_KEY]: secretChatId })
+    // 核实期间槽位可能换了，换了就重新判断
+    for (;;) {
+      if (this.blockers.size > 0) return err('blocked')
+      const held = this.secretSlot
+      if (held === secretChatId) return ok(null)
+      if (held === null) break
+      if (Date.now() - this.secretSlotAt < SECRET_SLOT_GRACE_MS) return err('bad_request')
+      if (await this.env.CHAT.getByName(held).isLive()) return err('bad_request')
+      if (this.secretSlot === held && this.blockers.size === 0) break
+    }
+    const now = Date.now()
+    this.putInfo({ [SECRET_SLOT_KEY]: secretChatId, [SECRET_SLOT_AT_KEY]: String(now) })
     this.secretSlot = secretChatId
+    this.secretSlotAt = now
     return ok(null)
+  }
+
+  /** 会话已经建成、没有被删除 */
+  async isLive(): Promise<boolean> {
+    return this.initialized && !this.deleted
   }
 
   /** 仅由私聊 ChatDO（p:min:max）承担：秘密聊天删除时释放槽位 */
   async releaseSecretSlot(_chatId: string, secretChatId: string): Promise<void> {
     if (this.secretSlot !== secretChatId) return
-    this.sql.run('DELETE FROM info WHERE key = ?', SECRET_SLOT_KEY)
+    this.sql.run('DELETE FROM info WHERE key IN (?, ?)', SECRET_SLOT_KEY, SECRET_SLOT_AT_KEY)
     this.secretSlot = null
   }
 
@@ -705,8 +732,8 @@ export class ChatDO extends DurableObject<Env> {
 
     const event: FanoutEvent = { type: 'update_message', message: this.toMessage(changed, '') }
     const targets = new Set([...this.currentMembers(), ...extraTargets])
-    for (const id of targets) if (id !== actorId) this.enqueue(id, [event])
-    this.scheduleFlush()
+    targets.delete(actorId)
+    this.fanout.send(targets, event)
     return { message: this.toMessage(changed, actorId), chat: this.snapshot }
   }
 
@@ -919,8 +946,7 @@ export class ChatDO extends DurableObject<Env> {
     me.last_read_seq = seq
     // 拉黑期间对方看不到我新的已读；解除后下一次已读会带上最新位置
     if (this.blockers.has(userId)) return ok(null)
-    for (const id of this.currentMembers()) if (id !== userId) this.enqueue(id, [{ type: 'peer_read', max_seq: seq }])
-    this.scheduleFlush()
+    this.fanout.send(this.othersThan(userId), { type: 'peer_read', max_seq: seq })
     return ok(null)
   }
 
@@ -1029,11 +1055,15 @@ export class ChatDO extends DurableObject<Env> {
     return ok(call)
   }
 
-  /** 挂断：已经结束的不报错，返回 null；否则返回结束后的通话。另一方由这里通知，自己的设备由自己的 UserDO 通知 */
-  async endCall(_chatId: string, userId: string, callId: string): Promise<Result<Call | null>> {
+  /**
+   * 挂断：已经结束的不报错，返回 null；否则返回结束后的通话。另一方由这里通知，自己的设备由自己的 UserDO 通知。
+   * 接通之后只有通话所在的设备能挂断：别的设备点拒绝时，这里可能已经接听了
+   */
+  async endCall(_chatId: string, userId: string, deviceId: string, callId: string): Promise<Result<Call | null>> {
     const cur = this.call
     if (!cur || cur.call_id !== callId) return ok(null)
     if (cur.caller_id !== userId && cur.callee_id !== userId) return err('forbidden')
+    if (cur.accepted_at !== null && !onDevice(cur, userId, deviceId)) return ok(null)
     return ok(this.finishCall(hangUpResult(cur, userId), userId))
   }
 
@@ -1187,12 +1217,21 @@ export class ChatDO extends DurableObject<Env> {
     )
   }
 
-  /** 关掉一个 SFU session 上的所有 track，不等待；失败只记日志（掉线 30 秒后 SFU 自己也会回收） */
+  /** 关掉一个 SFU session 上的所有 track，不等待；连续失败只记日志（客户端断开连接 30 秒后 SFU 自己也会回收） */
   private closeSession(session: string | null) {
     if (!session) return
-    this.ctx.waitUntil(
-      this.sfu.closeAll(session).catch((e: unknown) => console.error('sfu close failed', { chat_id: this.chatId, error: String(e) })),
-    )
+    const close = async () => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await this.sfu.closeAll(session)
+        } catch (e) {
+          console.error('sfu close failed', { chat_id: this.chatId, attempt, error: String(e) })
+          if (attempt === 3) return
+          await scheduler.wait(attempt * 1000)
+        }
+      }
+    }
+    this.ctx.waitUntil(close())
   }
 
   /** 正在通话里、并且在这台设备上的参与者 */
@@ -1243,6 +1282,7 @@ export class ChatDO extends DurableObject<Env> {
         ...g.participants,
         [userId]: {
           device_id: deviceId,
+          join: randomToken().slice(0, 8),
           session_id: null,
           tracks: {},
           muted: prev?.muted ?? !starting,
@@ -1256,9 +1296,9 @@ export class ChatDO extends DurableObject<Env> {
     return ok(this.toGroupCall(next))
   }
 
-  /** 离开；已经不在的不报错 */
-  async leaveGroupCall(_chatId: string, userId: string, callId: string): Promise<Result<null>> {
-    if (this.groupCall?.call_id === callId) await this.dropParticipant(userId)
+  /** 离开；已经不在的不报错。通话已经转到别的设备上时，原来那台的离开不算数 */
+  async leaveGroupCall(_chatId: string, userId: string, deviceId: string, callId: string): Promise<Result<null>> {
+    if (this.participant(userId, deviceId, callId)) await this.dropParticipant(userId)
     return ok(null)
   }
 
@@ -1294,10 +1334,10 @@ export class ChatDO extends DurableObject<Env> {
     this.notifyGroupCall(false, [userId])
   }
 
-  /** 参与者的 SFU session，没有就建一个并按 callId:userId:deviceId 去重（防并发 publish + pull 建双 session） */
-  private sessionOf(userId: string, deviceId: string, callId: string, p: GroupParticipant): Promise<string> {
+  /** 参与者的 SFU session，没有就建一个并按人与加入的那一次去重（防并发 publish + pull 建双 session，重新加入后不沿用旧的） */
+  private sessionOf(userId: string, callId: string, p: GroupParticipant): Promise<string> {
     if (p.session_id) return Promise.resolve(p.session_id)
-    const key = `${callId}:${userId}:${deviceId}`
+    const key = `${callId}:${userId}:${p.device_id}:${p.join ?? ''}`
     let pending = this.sessionCreations.get(key)
     if (!pending) {
       pending = this.sfu.newSession().finally(() => {
@@ -1308,11 +1348,16 @@ export class ChatDO extends DurableObject<Env> {
     return pending
   }
 
-  /** SFU 操作期间这个人可能已经离开或换了设备：还在就按 update 改写他的状态（1 行），否则返回 null */
-  private async updateParticipant(userId: string, deviceId: string, callId: string, update: (p: GroupParticipant) => GroupParticipant) {
-    const p = this.participant(userId, deviceId, callId)
+  /** SFU 操作期间这个人可能已经离开、换了设备或重新加入：还是开始时（from）那次就按 update 改写他的状态（1 行），否则返回 null */
+  private async updateParticipant(
+    userId: string,
+    callId: string,
+    from: GroupParticipant,
+    update: (p: GroupParticipant) => GroupParticipant,
+  ) {
+    const p = this.participant(userId, from.device_id, callId)
     const g = this.groupCall
-    if (!p || !g) return null
+    if (!p || !g || p.join !== from.join) return null
     const next = update(p)
     await this.putGroupCall({ ...g, participants: { ...g.participants, [userId]: next } })
     return next
@@ -1343,12 +1388,12 @@ export class ChatDO extends DurableObject<Env> {
     if (!sdp || new Set(tracks.map((t) => t.slot)).size !== tracks.length) return err('bad_request')
     const named = tracks.map((t) => ({ ...t, name: `${t.slot}-${randomToken().slice(0, 8)}` }))
     const res = await this.sfuOp(async () => {
-      const session = await this.sessionOf(userId, deviceId, callId, p)
+      const session = await this.sessionOf(userId, callId, p)
       return { session, answer: await this.sfu.publish(session, { type: 'offer', sdp }, named) }
     })
     if (!res.ok) return res
     const { session, answer } = res.r
-    const next = await this.updateParticipant(userId, deviceId, callId, (cur) => ({
+    const next = await this.updateParticipant(userId, callId, p, (cur) => ({
       ...cur,
       session_id: session,
       tracks: { ...cur.tracks, ...Object.fromEntries(named.map((t) => [t.slot, { name: t.name, mid: t.mid }])) },
@@ -1379,7 +1424,7 @@ export class ChatDO extends DurableObject<Env> {
     if (!sdp || mids.length !== slots.length) return err('bad_request')
     const res = await this.sfuOp(() => this.sfu.unpublish(session, { type: 'offer', sdp }, mids))
     if (!res.ok) return res
-    const next = await this.updateParticipant(userId, deviceId, callId, (cur) => ({
+    const next = await this.updateParticipant(userId, callId, p, (cur) => ({
       ...cur,
       tracks: Object.fromEntries(Object.entries(cur.tracks).filter(([slot]) => !slots.includes(slot as CallSlot))),
     }))
@@ -1413,7 +1458,7 @@ export class ChatDO extends DurableObject<Env> {
     if (found.length === 0)
       return ok({ sdp: null, tracks: wanted.map((w) => ({ user_id: w.user_id, slot: w.slot, error: 'gone' as const })) })
     const res = await this.sfuOp(async () => {
-      const session = await this.sessionOf(userId, deviceId, callId, p)
+      const session = await this.sessionOf(userId, callId, p)
       const pulled = await this.sfu.pull(
         session,
         found.map((f) => ({ session: f.session, name: f.name, ...(f.slot === 'camera' ? { rid: f.rid ?? 'h' } : {}) })),
@@ -1423,7 +1468,7 @@ export class ChatDO extends DurableObject<Env> {
     if (!res.ok) return res
     const { session, offer, mids } = res.r
     if (p.session_id !== session) {
-      const next = await this.updateParticipant(userId, deviceId, callId, (cur) => ({ ...cur, session_id: session }))
+      const next = await this.updateParticipant(userId, callId, p, (cur) => ({ ...cur, session_id: session }))
       if (!next) {
         this.closeSession(session)
         return err('call_ended')
@@ -1477,7 +1522,7 @@ export class ChatDO extends DurableObject<Env> {
     const p = this.participant(userId, deviceId, callId)
     if (!p) return err('call_ended')
     if (p.muted === muted) return ok(null)
-    await this.updateParticipant(userId, deviceId, callId, (cur) => ({ ...cur, muted }))
+    await this.updateParticipant(userId, callId, p, (cur) => ({ ...cur, muted }))
     this.notifyGroupCall(true)
     return ok(null)
   }
@@ -1486,14 +1531,14 @@ export class ChatDO extends DurableObject<Env> {
   async groupDeviceGone(_chatId: string, userId: string, deviceId: string, callId: string): Promise<void> {
     const p = this.participant(userId, deviceId, callId)
     if (!p || p.lost_at !== null) return
-    await this.updateParticipant(userId, deviceId, callId, (cur) => ({ ...cur, lost_at: Date.now() }))
+    await this.updateParticipant(userId, callId, p, (cur) => ({ ...cur, lost_at: Date.now() }))
   }
 
   /** 断线的设备重新连上后认领（有掉线记录时 1 行写入）；已经不在通话里返回 call_ended */
   async claimGroupCall(_chatId: string, userId: string, deviceId: string, callId: string): Promise<Result<GroupCall>> {
     const p = this.participant(userId, deviceId, callId)
     if (!p) return err('call_ended')
-    if (p.lost_at !== null) await this.updateParticipant(userId, deviceId, callId, (cur) => ({ ...cur, lost_at: null }))
+    if (p.lost_at !== null) await this.updateParticipant(userId, callId, p, (cur) => ({ ...cur, lost_at: null }))
     return ok(this.toGroupCall(this.groupCall!))
   }
 
@@ -1805,8 +1850,7 @@ export class ChatDO extends DurableObject<Env> {
     this.secret = null
     this.deleted = true
     this.recent.clear()
-    for (const id of this.currentMembers()) if (id !== userId) this.enqueue(id, [{ type: 'chat_deleted' }])
-    this.scheduleFlush()
+    this.fanout.send(this.othersThan(userId), { type: 'chat_deleted' })
     await this.releasePairSlot()
     return ok(null)
   }
@@ -1901,122 +1945,12 @@ export class ChatDO extends DurableObject<Env> {
     return ok({ too_long: false, messages: rows.map((r) => this.toMessage(r, userId)), pts: this.chatPts, pinned })
   }
 
-  // ---------- 扇出 ----------
-
-  private enqueue(userId: string, events: FanoutEvent[]) {
-    const queued = this.pending.get(userId)
-    if (queued) queued.push(...events)
-    else this.pending.set(userId, [...events])
-  }
-
-  /**
-   * 不阻塞发送者：扇出在 waitUntil 中进行，期间新到的事件合并进下一轮。
-   * 推迟到微任务再开始，同一个请求里先后入队的事件（置顶时的改写与服务消息）合并成一次投递
-   */
-  private scheduleFlush() {
-    if (this.flushing) return
-    this.flushing = Promise.resolve()
-      .then(() => this.flush())
-      .finally(() => {
-        this.flushing = null
-        if (this.pending.size > 0) this.scheduleFlush()
-      })
-    this.ctx.waitUntil(this.flushing)
-  }
-
-  /**
-   * 同一用户的事件必须按 pts 顺序送达（UserDO 跳过 pts 不大于 chat_pts 的新消息）：
-   * 重试队列里还有他的事件时，新事件排到队尾一起重试，不直接投递
-   */
-  private async flush() {
-    while (this.pending.size > 0) {
-      const batch = [...this.pending]
-      this.pending.clear()
-      const backlog = new Set(this.sql.all<{ user_id: string }>('SELECT user_id FROM fanout_retry').map((r) => r.user_id))
-      await pool(batch, FANOUT_CONCURRENCY, async ([userId, events]) => {
-        if (backlog.has(userId)) return this.enqueueRetry(userId, events)
-        try {
-          await this.deliver(userId, events)
-        } catch (e) {
-          console.error('fanout failed', { chat_id: this.chatId, user_id: userId, error: String(e) })
-          await this.enqueueRetry(userId, events)
-        }
-      })
-    }
-  }
-
-  /** 总是带上当前的会话资料：重试时送达的也是最新的群名 */
-  private async deliver(userId: string, events: FanoutEvent[]) {
-    await this.env.USER.getByName(userId).onChatEvents(this.chatId!, userId, events, this.snapshot)
-  }
-
-  /**
-   * 仅在扇出失败（或前面还有该用户没送达的事件）时写入重试队列，正常路径不产生这两张表的写入。
-   * 新事件到来时把该用户的重试提前到最短的间隔，免得对方已经恢复、新消息还要等退避了很久的那次重试
-   * （再失败就按次数退避回去）。每次 2 行写入，与积压多少无关
-   */
-  private async enqueueRetry(userId: string, events: FanoutEvent[]) {
-    const now = Date.now()
-    const nextAt = now + retryDelay(0)
-    this.sql.run('INSERT INTO fanout_outbox (user_id, events, created_at) VALUES (?, ?, ?)', userId, JSON.stringify(events), now)
-    this.sql.run(
-      `INSERT INTO fanout_retry (user_id, attempts, next_at) VALUES (?, 1, ?)
-       ON CONFLICT (user_id) DO UPDATE SET next_at = min(next_at, excluded.next_at)`,
-      userId,
-      nextAt,
-    )
-    await this.armAlarm(nextAt)
-  }
+  // ---------- Alarm ----------
 
   /** 每个 DO 只有一个 Alarm，扇出重试与通话的期限共用：只在需要更早时改（每次 setAlarm 计 1 行写入） */
   private async armAlarm(at: number) {
     const current = await this.ctx.storage.getAlarm()
     if (current === null || current > at) await this.ctx.storage.setAlarm(at)
-  }
-
-  /**
-   * 重试扇出：过期的事件丢弃；到期的用户，按入队顺序把他所有的事件分批合并投递。
-   * 全部送达后删掉他的重试行（投递期间又排进来的留到下一轮）；失败时停下，退避只写他的重试行
-   */
-  private async retryFanout(now: number) {
-    const expired = this.sql.all<{ user_id: string; n: number; first: number; last: number }>(
-      'SELECT user_id, count(*) AS n, min(id) AS first, max(id) AS last FROM fanout_outbox WHERE created_at <= ? GROUP BY user_id',
-      now - OUTBOX_TTL_MS,
-    )
-    if (expired.length > 0) {
-      // 不记事件内容（消息明文）
-      for (const e of expired) console.error('fanout dropped', { chat_id: this.chatId, ...e })
-      this.sql.run('DELETE FROM fanout_outbox WHERE created_at <= ?', now - OUTBOX_TTL_MS)
-      this.sql.run('DELETE FROM fanout_retry WHERE user_id NOT IN (SELECT user_id FROM fanout_outbox)')
-    }
-    const due = this.sql.all<RetryRow>('SELECT * FROM fanout_retry WHERE next_at <= ?', now)
-    await pool(due, FANOUT_CONCURRENCY, async ({ user_id: userId, attempts }) => {
-      const queued = this.sql.all<OutboxRow>('SELECT * FROM fanout_outbox WHERE user_id = ? ORDER BY id', userId)
-      for (let i = 0; i < queued.length; i += OUTBOX_BATCH) {
-        const chunk = queued.slice(i, i + OUTBOX_BATCH)
-        try {
-          await this.deliver(
-            userId,
-            chunk.flatMap((r) => JSON.parse(r.events) as FanoutEvent[]),
-          )
-        } catch (e) {
-          console.error('fanout retry failed', { chat_id: this.chatId, user_id: userId, attempts, error: String(e) })
-          this.sql.run(
-            'UPDATE fanout_retry SET attempts = ?, next_at = ? WHERE user_id = ?',
-            attempts + 1,
-            Date.now() + retryDelay(attempts),
-            userId,
-          )
-          return
-        }
-        this.sql.run('DELETE FROM fanout_outbox WHERE user_id = ? AND id <= ?', userId, chunk.at(-1)!.id)
-      }
-      this.sql.run(
-        'DELETE FROM fanout_retry WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM fanout_outbox WHERE user_id = ?)',
-        userId,
-        userId,
-      )
-    })
   }
 
   /** 先处理到期的通话，再重试扇出；期限提前取消（接听、认领回来）时 Alarm 照样响一次，什么都不做 */
@@ -2028,9 +1962,8 @@ export class ChatDO extends DurableObject<Env> {
     for (const [id, p] of Object.entries(this.groupCall?.participants ?? {})) {
       if (p.lost_at !== null && p.lost_at + CALL_GRACE_MS <= now) await this.dropParticipant(id, false)
     }
-    await this.retryFanout(now)
-    const next = this.sql.one<{ at: number | null }>('SELECT min(next_at) AS at FROM fanout_retry')?.at ?? null
-    const deadlines = [next, this.call?.deadline ?? null, this.groupDeadline(this.groupCall)].filter((d) => d !== null)
+    await this.fanout.retry(now)
+    const deadlines = [this.fanout.nextRetryAt(), this.call?.deadline ?? null, this.groupDeadline(this.groupCall)].filter((d) => d !== null)
     const at = deadlines.length > 0 ? Math.min(...deadlines) : null
     if (at !== null) await this.ctx.storage.setAlarm(at)
   }

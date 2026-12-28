@@ -116,6 +116,19 @@ describe('IdP 通知退出', () => {
     expect(await sessionIds(user.id)).toEqual([laptop])
   })
 
+  it('上次作废了 session 却没通知到 UserDO：IdP 重试时补上，断开还连着的设备', async () => {
+    const user = await createUser()
+    const sub = uid()
+    const phone = await signIn(user, sub, 'sid-retry')
+    const connection = await connect(user.id, phone)
+    const ended = new Date().toISOString()
+    await env.DIRECTORY.prepare("UPDATE session SET token = 'ended:' || id, expiresAt = ? WHERE id = ?").bind(ended, phone).run()
+    expect((await notify(await sign({ sub, sid: 'sid-retry' }))).status).toBe(204)
+    expect((await connection.closed).code).toBe(CLOSE_REVOKED)
+    // 作废的时间不变，过了一天就不再通知
+    expect(await env.DIRECTORY.prepare('SELECT expiresAt FROM session WHERE id = ?').bind(phone).first('expiresAt')).toBe(ended)
+  })
+
   it('没有 sid：结束该用户的所有设备，不影响别人', async () => {
     const [user, other] = [await createUser(), await createUser()]
     const [sub, otherSub] = [uid(), uid()]
