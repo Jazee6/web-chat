@@ -4,7 +4,7 @@
     "target": "es2023",
     "lib": ["ES2023", "WebWorker"],
     "module": "esnext",
-    "types": [],
+    "types": ["bun-types/vitest"],
     "skipLibCheck": true,
 
     /* Bundler mode */

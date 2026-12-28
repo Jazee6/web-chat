@@ -33,6 +33,7 @@ import {
 } from 'shared/protocol'
 import { inviteCodeOf, linkOnly, safeSlice } from 'shared/text'
 import { LINK_WAIT_MS, resolveWebLink } from '@/features/link/resolve'
+import { BUILD } from '@/lib/build'
 import { MEDIA_ORIGIN } from '@/lib/deploy'
 import { deleteBlobs, saveBlobs } from './blobs'
 import { OpFailure, type OpError, type Ops, type OutgoingMessage, type WorkerMessage } from './bridge'
@@ -67,7 +68,7 @@ const RATE_LIMIT_BACKOFF_MAX_MS = 30_000
 /** 发送被限流（rate_limited 或上传 429）：这一条留在队列里，pump 退避后再发 */
 class RateLimited extends Error {}
 
-/** 发送失败时：限流不算失败，抛出 RateLimited 交给 pump 退避重试 */
+/** 发送失败时：限流不算失败，抛出 RateLimited 交给 pump 退避重试（秘密聊天一直追不上纪元时也用它） */
 function throwIfRateLimited(res: { ok: boolean; e?: string }) {
   if (!res.ok && res.e === 'rate_limited') throw new RateLimited()
 }
@@ -145,6 +146,8 @@ export class Engine {
     this.secrets = new Secrets(store, conn, me, {
       onReady: (chatId) => this.kick(chatId),
       onReplies: (chatId, seqs) => void this.fetchMessages(chatId, seqs).catch(ignoreOffline),
+      // 与本 Worker 同一次构建（或更旧）的标签页重载，换上新的 Worker
+      onLoadFailed: () => emit({ k: 'outdated', newest: BUILD + 1 }),
     })
     // 查看期间续订：服务端的查看者登记与在线状态观察都会过期，对象休眠后也靠续订恢复
     this.presenceTimer = setInterval(() => void this.updatePresence(true), PRESENCE_RENEW_MS)
@@ -503,6 +506,8 @@ export class Engine {
         backoff = RATE_LIMIT_BACKOFF_MS
       } catch (e) {
         if (e instanceof OfflineError) throw e
+        // 排队加密期间本设备被移出了组：同样等重新加入后再 kick
+        if (e instanceof SecretError && e.code === 'not_ready') return
         if (e instanceof RateLimited || e instanceof UploadRateLimited) {
           await new Promise((r) => setTimeout(r, backoff))
           backoff = Math.min(backoff * 2, RATE_LIMIT_BACKOFF_MAX_MS)
@@ -616,6 +621,8 @@ export class Engine {
     const res = await this.secretWrite(row.chat_id, payload, { kind: 'message' }, (epoch, cipher) =>
       this.conn.request('secrets.send', { chat_id: row.chat_id, random_id: row.random_id, epoch, cipher, ...(keys ? { keys } : {}) }),
     )
+    // 设备接连变化，追了几次都没追上：不算失败，过一会儿再发
+    if (!res.ok && res.e === 'stale_epoch') throw new RateLimited()
     if (!res.ok && res.e === 'media_expired' && !reuploaded) {
       this.store.tx(() => this.store.clearUploaded(row.random_id))
       const current = this.store.outboxRow(row.random_id)

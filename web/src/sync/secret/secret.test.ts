@@ -45,12 +45,18 @@ async function openAs<T>(
   })
 }
 
+/** alice 的 a1 建组，把一台设备一起加入 */
+async function create(keyPackage: string) {
+  const { state, welcome } = await mls.commit(await mls.newGroup(CHAT, PAIR, 'alice', 'a1'), PAIR, [keyPackage], [])
+  return { state, welcome: welcome! }
+}
+
 describe('secret chats', () => {
   test('devices that join share the epoch key, verify each other, and agree on the safety code', async () => {
     const bob = await device('bob', 'b1')
     expect(mls.keyPackageIdentity(bob.data)).toEqual(['bob', 'b1'])
 
-    const created = await mls.create(CHAT, PAIR, 'alice', 'a1', [bob.data])
+    const created = await create(bob.data)
     const joined = await mls.join(created.welcome, [bob.secret], PAIR)
     expect(joined).not.toBeNull()
     const a = created.state
@@ -74,7 +80,7 @@ describe('secret chats', () => {
 
   test('a commit adding a device moves everyone to the next epoch and changes the safety code', async () => {
     const bob = await device('bob', 'b1')
-    const created = await mls.create(CHAT, PAIR, 'alice', 'a1', [bob.data])
+    const created = await create(bob.data)
     const b = (await mls.join(created.welcome, [bob.secret], PAIR))!.state
     const before = await safetyCode(mls.leavesOf(b))
 
@@ -120,7 +126,7 @@ describe('secret chats', () => {
   test('a welcome only opens with the key package it was made for', async () => {
     const bob = await device('bob', 'b1')
     const other = await device('bob', 'b1')
-    const created = await mls.create(CHAT, PAIR, 'alice', 'a1', [bob.data])
+    const created = await create(bob.data)
     expect(await mls.join(created.welcome, [other.secret], PAIR)).toBeNull()
     expect((await mls.join(created.welcome, [other.secret, bob.secret], PAIR))?.used).toBe(1)
   })

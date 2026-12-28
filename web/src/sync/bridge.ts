@@ -225,7 +225,6 @@ export type OpError =
   | 'rate_limited'
   | 'internal'
 
-/** build 为标签页的构建版本：与同步 Worker 不一致时不处理，较旧的一方重载 */
 /** 操作失败：同步 Worker 里抛出，code 与 userIds 原样交给标签页，标签页再以同样的形式抛给调用方 */
 export class OpFailure extends Error {
   readonly code: OpError
@@ -239,6 +238,7 @@ export class OpFailure extends Error {
   }
 }
 
+/** build 为标签页的构建版本：与同步 Worker 不一致时不处理，较旧的一方重载 */
 export type CallMessage = { k: 'call'; tab: string; build: number; id: number; op: Op; args: unknown }
 
 export type TabMessage =

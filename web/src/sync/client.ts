@@ -244,6 +244,8 @@ export function startLeaderElection(userId: string) {
       next.addEventListener('error', (e) => {
         if (workerReady || worker !== next) return
         console.error('sync worker failed to load', e.message)
+        // 多半是发布了新版本，旧的脚本已经不在了；重载过还是同一个版本时不会再重载，留在错误状态
+        if (navigator.onLine) requestReload()
         workerBroken = true
         setFailed(true)
         rejectPending()

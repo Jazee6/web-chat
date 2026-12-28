@@ -23,6 +23,8 @@ import { reconnectDelay } from './logic'
 const HANDSHAKE_FAILURES_BEFORE_AUTH_CHECK = 2
 /** 握手多久没完成就放弃重来：网络黑洞时浏览器自己的超时很长，期间一直停在 connecting，online 事件也不会重试 */
 const HANDSHAKE_TIMEOUT_MS = 15_000
+/** 网络恢复后探测原来的连接，多久没有回音就重连 */
+const PROBE_TIMEOUT_MS = 5000
 
 export type RpcResult<M extends Method> = { ok: true; r: MethodResults[M] } | { ok: false; e: ErrorCode; user_ids?: string[] }
 
@@ -57,6 +59,7 @@ export class Connection {
   private retryTimer: ReturnType<typeof setTimeout> | undefined
   private heartbeat: ReturnType<typeof setInterval> | undefined
   private handshakeTimer: ReturnType<typeof setTimeout> | undefined
+  private probeTimer: ReturnType<typeof setTimeout> | undefined
   private awaitingPong = false
   private stopped = false
 
@@ -77,7 +80,7 @@ export class Connection {
   }
 
   start() {
-    addEventListener('online', () => this.retryNow())
+    addEventListener('online', () => this.onNetwork())
     this.connect()
   }
 
@@ -167,6 +170,7 @@ export class Connection {
   private detach(error: Error) {
     clearInterval(this.heartbeat)
     clearTimeout(this.handshakeTimer)
+    clearTimeout(this.probeTimer)
     const ws = this.ws
     if (ws) {
       ws.onopen = ws.onmessage = ws.onclose = null
@@ -191,6 +195,26 @@ export class Connection {
       this.awaitingPong = true
       ws.send(PING)
     }, HEARTBEAT_MS)
+  }
+
+  /** 网络恢复或换了一个：没有连接就立即重连；还有的多半已经断了，靠心跳要一分钟才发现，先探一次 */
+  private onNetwork() {
+    const ws = this.ws
+    if (!ws || this.status !== 'online') {
+      this.retryNow()
+      return
+    }
+    clearInterval(this.heartbeat)
+    clearTimeout(this.probeTimer)
+    this.startHeartbeat()
+    this.awaitingPong = true
+    ws.send(PING)
+    this.probeTimer = setTimeout(() => {
+      if (this.ws !== ws || !this.awaitingPong) return
+      this.detach(new OfflineError())
+      ws.close()
+      this.retryNow()
+    }, PROBE_TIMEOUT_MS)
   }
 
   private scheduleRetry() {

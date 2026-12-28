@@ -7,7 +7,7 @@
 - 每台设备一条 WebSocket：`wss://{host}/ws?v={PROTOCOL_VERSION}`，由 `UserDO` 用 Hibernation API 接收。
 - 协议版本 `PROTOCOL_VERSION` 在帧、方法或更新的格式有不兼容的变化时加一。服务端不兼容旧版本：Worker 在鉴权之前比对查询参数 `v`，不一致时接受连接后立即以 `4002` 关闭（浏览器看不到升级失败的 HTTP 状态）。见 [ADR-0013](../adr/0013-forward-only-migrations-after-1-0.md)。
 - 文本帧 + JSON。协议类型与 Valibot schema 放在共享包 `shared/protocol`，前后端共用，服务端对每个入站帧做校验。
-- 心跳：客户端每 30s 发送字面量 `ping`，由 `setWebSocketAutoResponse` 直接回复 `pong`。**不唤醒 DO，也不计费。**
+- 心跳：客户端每 30s 发送字面量 `ping`，由 `setWebSocketAutoResponse` 直接回复 `pong`。**不唤醒 DO，也不计费。** 浏览器报告网络恢复（`online`）时立即探一次，5 秒没有回音就重连：换了网络后原来的连接多半已经断了，靠心跳要一分钟才发现。
 
 ```ts
 // 客户端 → 服务端

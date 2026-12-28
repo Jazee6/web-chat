@@ -446,6 +446,10 @@ export function intact(db: Database): boolean {
 
 /** kv 里还没报给服务端的已读位置的键前缀 */
 const READ_KEY = 'read:'
+/** kv 里秘密聊天已经发出、还没确认的提交的键前缀 */
+const COMMIT_KEY = 'commit:'
+/** kv 里「本设备的 KeyPackage 要整个换掉」的标记 */
+const REPLACE_KEYS = 'replace_keys'
 
 /** 定时器的最大延迟（约 24.8 天），更久的会立即触发 */
 const MAX_TIMER_MS = 2 ** 31 - 1
@@ -558,6 +562,7 @@ export class Store {
     })
     if (previous === null) return
     this.db.exec('DELETE FROM secret_keys')
+    this.db.exec({ sql: 'DELETE FROM kv WHERE key GLOB ?', bind: [`${COMMIT_KEY}*`] })
     for (const chatId of this.db.selectValues('SELECT chat_id FROM secret_groups').map(String)) this.dropSecretGroup(chatId)
   }
 
@@ -639,7 +644,7 @@ export class Store {
     for (const table of ['dialogs', 'messages', 'chats', 'chat_members', 'outbox', 'drafts', 'played', 'secret_groups', 'secret_epochs']) {
       this.db.exec({ sql: `DELETE FROM ${table} WHERE chat_id = ?`, bind: [chatId] })
     }
-    this.db.exec({ sql: 'DELETE FROM kv WHERE key = ?', bind: [READ_KEY + chatId] })
+    this.db.exec({ sql: 'DELETE FROM kv WHERE key IN (?, ?)', bind: [READ_KEY + chatId, COMMIT_KEY + chatId] })
     this.touch(
       topics.dialogs,
       topics.dialog(chatId),
@@ -851,12 +856,13 @@ export class Store {
 
   // ---------- 秘密聊天 ----------
 
-  /** 还没解开的消息（每次最多 limit 条）；只差回应的排在后面 */
-  cipherRows(limit: number): CipherRow[] {
+  /** 还没解开的消息（每次最多 limit 条，不含 skip 里的会话）；只差回应的排在后面 */
+  cipherRows(limit: number, skip: Iterable<string> = []): CipherRow[] {
     const rows = this.db.selectObjects(
       `SELECT chat_id, seq, pts, sender_id, edit_date, cipher FROM messages
-       WHERE cipher IS NOT NULL ORDER BY json_extract(cipher, '$.retry') IS NOT NULL, chat_id, seq LIMIT ?`,
-      [limit],
+       WHERE cipher IS NOT NULL AND chat_id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY json_extract(cipher, '$.retry') IS NOT NULL, chat_id, seq LIMIT ?`,
+      [JSON.stringify([...skip]), limit],
     )
     return rows.map((r) => {
       const c = JSON.parse(r.cipher as string) as { cipher: string; reactions?: Record<string, string>; retry?: 1 }
@@ -946,8 +952,22 @@ export class Store {
     return this.db.selectObjects('SELECT ref, private, last_resort FROM secret_keys') as never
   }
 
+  /** 服务端上的 KeyPackage 要整个换掉，还没换成：上传中断时，只看本地有没有私钥是看不出来的 */
+  get replacingKeys(): boolean {
+    return this.db.selectValue('SELECT 1 FROM kv WHERE key = ?', [REPLACE_KEYS]) !== undefined
+  }
+
+  setReplacingKeys(replacing: boolean) {
+    if (replacing) this.db.exec({ sql: 'INSERT OR IGNORE INTO kv (key, value) VALUES (?, 1)', bind: [REPLACE_KEYS] })
+    else this.db.exec({ sql: 'DELETE FROM kv WHERE key = ?', bind: [REPLACE_KEYS] })
+  }
+
+  /** 存下新的私钥；replace：之前的全部作废，上传成功之前记着服务端那边也要换 */
   putSecretKeys(keys: { ref: string; private: Uint8Array; last_resort: boolean }[], replace: boolean) {
-    if (replace) this.db.exec('DELETE FROM secret_keys')
+    if (replace) {
+      this.db.exec('DELETE FROM secret_keys')
+      this.setReplacingKeys(true)
+    }
     for (const k of keys) {
       if (k.last_resort) this.db.exec('DELETE FROM secret_keys WHERE last_resort = 1')
       this.db.exec({
@@ -966,7 +986,20 @@ export class Store {
     return row ? { epoch: Number(row.epoch), join_epoch: Number(row.join_epoch), state: row.state as Uint8Array } : null
   }
 
-  /** 进入一个新纪元：写 MLS 状态与这个纪元的密钥；还没解开的消息随之可能解得开了 */
+  /** 已经发出、还没确认的提交或建组，连同它的新状态（包了一层）：确认丢了时凭它认出自己的提交，直接进入新纪元 */
+  pendingCommit(chatId: string): Uint8Array | null {
+    return (this.db.selectValue('SELECT value FROM kv WHERE key = ?', [COMMIT_KEY + chatId]) as Uint8Array | undefined) ?? null
+  }
+
+  putPendingCommit(chatId: string, commit: Uint8Array) {
+    this.db.exec({ sql: 'INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)', bind: [COMMIT_KEY + chatId, commit] })
+  }
+
+  private deletePendingCommit(chatId: string) {
+    this.db.exec({ sql: 'DELETE FROM kv WHERE key = ?', bind: [COMMIT_KEY + chatId] })
+  }
+
+  /** 进入一个新纪元：写 MLS 状态与这个纪元的密钥，待确认的提交随之有了结果；还没解开的消息可能解得开了 */
   putSecretEpoch(chatId: string, epoch: number, joinEpoch: number, state: Uint8Array, key: Uint8Array, leaves: string) {
     this.db.exec({
       sql: `INSERT INTO secret_groups (chat_id, epoch, join_epoch, state) VALUES (?, ?, ?, ?)
@@ -977,12 +1010,14 @@ export class Store {
       sql: 'INSERT OR REPLACE INTO secret_epochs (chat_id, epoch, key, leaves) VALUES (?, ?, ?, ?)',
       bind: [chatId, epoch, key, leaves],
     })
+    this.deletePendingCommit(chatId)
     this.touch(topics.secret(chatId))
   }
 
   /** 本设备被移出了组，或要重新加入：忘掉 MLS 状态，旧纪元的密钥留着（之前的消息照样解得开） */
   dropSecretGroup(chatId: string) {
     this.db.exec({ sql: 'DELETE FROM secret_groups WHERE chat_id = ?', bind: [chatId] })
+    this.deletePendingCommit(chatId)
     this.touch(topics.secret(chatId))
   }
 
@@ -992,12 +1027,18 @@ export class Store {
     this.db.exec('DELETE FROM secret_keys')
     this.db.exec('DELETE FROM secret_groups')
     this.db.exec('DELETE FROM secret_epochs')
+    this.db.exec({ sql: 'DELETE FROM kv WHERE key GLOB ?', bind: [`${COMMIT_KEY}*`] })
     for (const chatId of chats) this.touch(topics.secret(chatId))
   }
 
   secretEpoch(chatId: string, epoch: number): { key: Uint8Array; leaves: string } | null {
     const row = this.db.selectObjects('SELECT key, leaves FROM secret_epochs WHERE chat_id = ? AND epoch = ?', [chatId, epoch])[0]
     return row ? { key: row.key as Uint8Array, leaves: row.leaves as string } : null
+  }
+
+  /** 本地保留着密钥的最早纪元；一个都没有时为 null */
+  firstSecretEpoch(chatId: string): number | null {
+    return (this.db.selectValue('SELECT min(epoch) FROM secret_epochs WHERE chat_id = ?', [chatId]) as number | null | undefined) ?? null
   }
 
   /** 秘密聊天的对话（还在的） */

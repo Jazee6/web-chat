@@ -4,7 +4,7 @@ import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
 import { describe, expect, test, vi } from 'vitest'
 import { newSecretChatId, type ClaimedKeyPackage, type Message, type SecretCommit, type SecretDevice } from 'shared/protocol'
 
-import type { Connection } from '../connection'
+import { OfflineError, type Connection } from '../connection'
 import { Store, migrate } from '../store'
 import { header, type SecretPayload } from './format'
 import { Secrets } from './secrets'
@@ -94,7 +94,7 @@ class FakeServer {
         if (p.epoch !== this.epoch + 1) throw new Error('stale_epoch')
         this.epoch = p.epoch
         this.leaves = [...this.leaves.filter((l) => !p.removes.includes(l.device_id)), ...p.adds]
-        this.resets = this.resets.filter((id) => !p.adds.some((a: SecretDevice) => a.device_id === id) && !p.removes.includes(id))
+        this.resets = this.resets.filter((id) => !p.adds.some((a: SecretDevice) => a.device_id === id))
         this.commits.push({
           epoch: p.epoch,
           sender_id: user,
@@ -127,9 +127,19 @@ class FakeServer {
 function device(server: FakeServer, user: string, deviceId: string, db = new sqlite3.oo1.DB(':memory:')) {
   migrate(db)
   const store = new Store(db, user, () => {})
+  /** 让下一次请求断线：before 为没送到，after 为服务端处理完了、确认丢了 */
+  const drop: Record<string, 'before' | 'after' | undefined> = {}
+  const requests: string[] = []
   const conn = {
     online: true,
     request: async (m: string, p: Record<string, any>) => {
+      requests.push(m)
+      const fault = drop[m]
+      drop[m] = undefined
+      if (fault) {
+        if (fault === 'after') server.handle(user, deviceId, m, p)
+        throw new OfflineError()
+      }
       try {
         return { ok: true, r: server.handle(user, deviceId, m, p) }
       } catch (e) {
@@ -137,8 +147,9 @@ function device(server: FakeServer, user: string, deviceId: string, db = new sql
       }
     },
   } as unknown as Connection
-  const secrets = new Secrets(store, conn, user, { onReady: () => {}, onReplies: () => {} })
-  return { user, deviceId, db, store, secrets, epoch: () => store.secretGroup(CHAT)?.epoch ?? null }
+  const ready: string[] = []
+  const secrets = new Secrets(store, conn, user, { onReady: (id) => ready.push(id), onReplies: () => {}, onLoadFailed: () => {} })
+  return { user, deviceId, db, store, secrets, drop, requests, ready, epoch: () => store.secretGroup(CHAT)?.epoch ?? null }
 }
 
 const CHAT = newSecretChatId('alice', 'bob')
@@ -169,6 +180,17 @@ async function push(server: FakeServer, from: ReturnType<typeof device>, plainte
   to.store.tx(() => to.store.putMessages(CHAT, [m]))
   to.secrets.unseal()
   return seq
+}
+
+/** alice 与 bob 各一台设备，已经在同一个秘密聊天里 */
+async function pair() {
+  const server = new FakeServer()
+  const a1 = device(server, 'alice', 'a1')
+  const b1 = device(server, 'bob', 'b1')
+  await Promise.all([a1.secrets.onOpen(), b1.secrets.onOpen()])
+  await a1.secrets.start('bob', CHAT, 1)
+  await b1.secrets.reconcile(CHAT)
+  return { server, a1, b1 }
 }
 
 describe('Secrets', () => {
@@ -359,5 +381,160 @@ describe('Secrets', () => {
       const seq = await push(server, a1, payload, b1)
       await vi.waitFor(() => expect(shown(b1, seq)?.kind).toBe('broken'))
     }
+  })
+
+  test('an interrupted key package replacement resumes instead of rejoining forever', async () => {
+    const { server, a1 } = await pair()
+    // bob 的设备丢了本地数据，换 KeyPackage 时断线
+    const b = device(server, 'bob', 'b1')
+    b.drop['secrets.publish'] = 'before'
+    await expect(b.secrets.onOpen()).rejects.toThrow()
+    await b.secrets.onOpen()
+    for (let i = 0; i < 4; i++) {
+      await b.secrets.refresh(CHAT)
+      await a1.secrets.refresh(CHAT)
+    }
+    await b.secrets.refresh(CHAT)
+    expect(server.resetCalls).toBe(1)
+    expect([server.epoch, a1.epoch(), b.epoch()]).toEqual([2, 2, 2])
+  })
+
+  test('key packages that no longer match local keys are replaced after one failed rejoin', async () => {
+    const { server, a1 } = await pair()
+    const b = device(server, 'bob', 'b1')
+    await b.secrets.onOpen()
+    // 服务端发放的都不是这台设备现在的私钥对应的
+    const other = device(new FakeServer(), 'bob', 'b1')
+    await other.secrets.onOpen()
+    b.db.exec('DELETE FROM secret_keys')
+    b.store.putSecretKeys(
+      other.store.secretKeys().map((k) => ({ ...k, last_resort: k.last_resort === 1 })),
+      false,
+    )
+    for (let i = 0; i < 6; i++) {
+      await b.secrets.refresh(CHAT)
+      await a1.secrets.refresh(CHAT)
+    }
+    expect(server.resetCalls).toBe(2)
+    expect(b.epoch()).toBe(server.epoch)
+  })
+
+  test('a commit whose confirmation is lost is adopted, even by the only member', async () => {
+    const { server, a1 } = await pair()
+    // bob 的设备都没了，alice 移除它，确认丢了
+    server.keys.delete('b1')
+    a1.drop['secrets.commit'] = 'after'
+    await a1.secrets.refresh(CHAT)
+    expect([server.epoch, a1.epoch()]).toEqual([2, 1])
+    // 换了一个同步 Worker
+    const again = device(server, 'alice', 'a1', a1.db)
+    await again.secrets.onOpen()
+    await again.secrets.reconcile(CHAT)
+    expect(again.epoch()).toBe(2)
+    expect(server.resetCalls).toBe(0)
+
+    const b2 = device(server, 'bob', 'b2')
+    await b2.secrets.onOpen()
+    await again.secrets.refresh(CHAT)
+    await b2.secrets.reconcile(CHAT)
+    expect([server.epoch, again.epoch(), b2.epoch()]).toEqual([3, 3, 3])
+    const seq = await send(server, again, 'welcome back', [b2])
+    await vi.waitFor(() => expect(shown(b2, seq)).toEqual({ kind: 'text', text: 'welcome back' }))
+  })
+
+  test('a pending commit that lost the race is discarded', async () => {
+    const { server, a1, b1 } = await pair()
+    const b2 = device(server, 'bob', 'b2')
+    await b2.secrets.onOpen()
+    a1.drop['secrets.commit'] = 'before'
+    await a1.secrets.refresh(CHAT)
+    await b1.secrets.refresh(CHAT)
+    await a1.secrets.refresh(CHAT)
+    await b2.secrets.reconcile(CHAT)
+    expect([server.epoch, a1.epoch(), b1.epoch(), b2.epoch()]).toEqual([2, 2, 2, 2])
+    expect(server.resetCalls).toBe(0)
+    expect(a1.store.pendingCommit(CHAT)).toBeNull()
+  })
+
+  test('the creator enters its own chat when the confirmation of creating it is lost', async () => {
+    const server = new FakeServer()
+    const a1 = device(server, 'alice', 'a1')
+    const b1 = device(server, 'bob', 'b1')
+    await Promise.all([a1.secrets.onOpen(), b1.secrets.onOpen()])
+    a1.drop['secrets.create'] = 'after'
+    await expect(a1.secrets.start('bob', CHAT, 1)).rejects.toThrow()
+    expect(a1.epoch()).toBeNull()
+    await a1.secrets.reconcile(CHAT)
+    await b1.secrets.reconcile(CHAT)
+    expect([a1.epoch(), b1.epoch()]).toEqual([1, 1])
+    expect(server.resetCalls).toBe(0)
+    const seq = await send(server, a1, 'hi', [b1])
+    await vi.waitFor(() => expect(shown(b1, seq)).toEqual({ kind: 'text', text: 'hi' }))
+  })
+
+  test('paging goes on past the gap while older epoch keys are kept', async () => {
+    const { server, a1, b1 } = await pair()
+    const old = await send(server, a1, 'old', [])
+    server.keys.delete('b1')
+    await a1.secrets.refresh(CHAT)
+    const gap = await send(server, a1, 'gap', [])
+    const b2 = device(server, 'bob', 'b2', b1.db)
+    await b2.secrets.onOpen()
+    await a1.secrets.refresh(CHAT)
+    await b2.secrets.reconcile(CHAT)
+    expect(b2.epoch()).toBe(3)
+    expect(b2.secrets.reachedJoin(CHAT, [server.messages[gap - 1]!])).toBe(false)
+    b2.store.tx(() => b2.store.putMessages(CHAT, server.messages))
+    b2.secrets.unseal()
+    await vi.waitFor(() => expect(shown(b2, old)).toEqual({ kind: 'text', text: 'old' }))
+    expect(shown(b2, gap)?.kind).toBe('sealed')
+  })
+
+  test('a key package with a bad signature does not block other changes', async () => {
+    const { server, a1, b1 } = await pair()
+    const b2 = device(server, 'bob', 'b2')
+    const b3 = device(server, 'bob', 'b3')
+    await Promise.all([b2.secrets.onOpen(), b3.secrets.onOpen()])
+    for (const kp of server.keys.get('b2')!.kps) {
+      const bytes = Uint8Array.from(atob(kp.data), (c) => c.charCodeAt(0))
+      bytes[bytes.length - 1]! ^= 1
+      kp.data = btoa(String.fromCharCode(...bytes))
+    }
+    a1.ready.length = 0
+    await a1.secrets.refresh(CHAT)
+    await b3.secrets.reconcile(CHAT)
+    expect(server.leaves.map((l) => l.device_id)).toEqual(['a1', 'b1', 'b3'])
+    expect([a1.epoch(), b3.epoch()]).toEqual([2, 2])
+    expect(a1.ready).toEqual([CHAT])
+    // 坏的那台还在等：之后的检查不再产生提交
+    await b1.secrets.refresh(CHAT)
+    expect(server.epoch).toBe(2)
+  })
+
+  test('messages of a chat still waiting to join do not hold back other chats', async () => {
+    const { server, a1, b1 } = await pair()
+    await send(server, a1, 'readable', [])
+    const m = server.messages[0]!
+    // 排在前面的另一个会话，积压的正好占满一批
+    const waiting = newSecretChatId('aaron', 'bob')
+    b1.store.tx(() => {
+      b1.store.putMessages(
+        waiting,
+        Array.from({ length: 200 }, (_, i) => ({ ...m, chat_id: waiting, seq: i + 1, pts: i + 1 })),
+      )
+      b1.store.putMessages(CHAT, [m])
+    })
+    expect(waiting < CHAT).toBe(true)
+    b1.secrets.unseal()
+    await vi.waitFor(() => expect(shown(b1, 1)).toEqual({ kind: 'text', text: 'readable' }))
+  })
+
+  test('checking an unchanged chat takes a single request', async () => {
+    const { a1 } = await pair()
+    a1.requests.length = 0
+    a1.ready.length = 0
+    await a1.secrets.refresh(CHAT)
+    expect(a1.requests).toEqual(['secrets.state'])
+    expect(a1.ready).toEqual([CHAT])
   })
 })

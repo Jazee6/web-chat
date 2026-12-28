@@ -1,8 +1,9 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
-import type { Dialog, Message } from 'shared/protocol'
+import { newSecretChatId, type Dialog, type Message } from 'shared/protocol'
 import { afterEach, describe, expect, test } from 'vitest'
 import { OfflineError, type Connection } from './connection'
 import { Engine } from './engine'
+import { SecretError } from './secret/secrets'
 import { Store, migrate, type NewOutboxRow } from './store'
 
 const sqlite3 = await sqlite3InitModule()
@@ -313,5 +314,42 @@ describe('read position', () => {
       await tick()
       expect(t.store.pendingReads()).toHaveLength(left)
     }
+  })
+})
+
+describe('secret outbox', () => {
+  const SECRET = newSecretChatId('me', 'peer')
+
+  /** A chat this device has joined, with one message queued; `encrypt` stands in for the MLS side */
+  function queued(encrypt: () => Promise<{ epoch: number; cipher: string }>) {
+    const t = setup()
+    t.store.tx(() => {
+      t.store.upsertDialog(dialog({ chat_id: SECRET, kind: 'secret' }))
+      t.store.addOutbox([{ ...outgoing(7), chat_id: SECRET }])
+    })
+    const engine = t.start()
+    Object.assign(engine, { secrets: { ready: () => true, encrypt, refresh: async () => {}, unseal: () => {} } })
+    const state = () => t.db.selectValue('SELECT state FROM outbox WHERE random_id = 7')
+    return { ...t, engine, state }
+  }
+
+  test('a message stays queued when the device loses its place in the group before encrypting', async () => {
+    const t = queued(async () => {
+      throw new SecretError('not_ready')
+    })
+    internals(t.engine).kick(SECRET)
+    await tick()
+    expect(t.state()).toBe('pending')
+  })
+
+  test('a message that keeps missing the epoch is retried later instead of failing', async () => {
+    const t = queued(async () => ({ epoch: 1, cipher: 'AAAA' }))
+    internals(t.engine).kick(SECRET)
+    for (let i = 0; i < 3; i++) {
+      await tick()
+      t.take('secrets.send').fail('stale_epoch')
+    }
+    await tick()
+    expect(t.state()).toBe('pending')
   })
 })

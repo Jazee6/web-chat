@@ -47,7 +47,7 @@ flowchart TB
 - **外壳缓存**：安装时把外壳（从 `/?shell` 取，未登录时 `/` 是介绍页）存在 `/` 名下，连同清单里的资源预缓存到 `shell-{版本}`，激活时删除旧版本。导航走网络优先（开启导航预加载，并在不支持的浏览器如 Firefox 下安全跳过），3 秒内没有响应或离线时回退到缓存的外壳；`assets/` 缓存优先，未预缓存的带哈希静态资源首次拉取成功后写入当前 `shell-{版本}` 缓存。`/api/*`（含 OAuth 回调）、`/ws` 与介绍页 `/zh`、`/en` 不经过缓存（介绍页不是 SPA 的路由，用外壳兜底会显示成 404）；其中的导航仍要由 SW 用预加载的响应应答，否则浏览器丢弃预加载再请求一次，OAuth 回调的 state 被消费两次而报 `state_mismatch`。不用 `/index.html` 作缓存键，因为静态资源会把它 307 重定向到 `/`，重定向过的响应不能用于导航。
 - **更新**：新 SW 安装后立即接管（`skipWaiting` + `clients.claim`），不提示。导航网络优先，所以每次打开几乎都是最新版；协议不兼容旧客户端（见下文 § 新版本），不适合缓存优先。
 - **媒体缓存**：媒体域名上的图片缓存优先，见 [05 § 客户端缓存](./05-media.md#客户端缓存)。
-- **推送通知**：SW 收到推送后按载荷显示通知，`tag` 为 `chat_id`，新消息 `renotify`，撤回与编辑 `silent` 替换。点击通知时，有打开的窗口就聚焦并 `postMessage` 让页面内路由打开会话，没有就 `openWindow('/c/{chatId}')`。打开会话且页面可见时，关掉本机这个会话的通知。
+- **推送通知**：SW 收到推送后按载荷显示通知，`tag` 为 `chat_id`，新消息 `renotify`，撤回与编辑 `silent` 替换。点击通知时，有打开的窗口（介绍页不算，它没有脚本）就聚焦并 `postMessage` 让页面内路由打开会话，没有就 `openWindow('/c/{chatId}')`。打开会话且页面可见时，关掉本机这个会话的通知。
 - **推送订阅**（`features/notifications/push.ts`）：Chrome 的 Dedicated Worker 里没有 `navigator.serviceWorker`，所以订阅由标签页取得，经 `setPush` 交给同步 Worker；同步 Worker 记住它，每次连接后用 `push.set` 上报（换 Leader 时标签页重新交一次）。本机开关存在 `localStorage`：权限已授予且没有关闭时，启动时自动订阅（不需要用户手势）；开启时先退掉旧订阅再订阅，endpoint 随之更换。没有开启时对话列表上方常驻一条带「Turn on」按钮的 Alert（`push-prompt.tsx`），点叉后这台设备不再提示；设置 → Notifications 里有本机开关与通知预览。iOS 只有添加到主屏幕后才有推送，此时开关处提示先添加。
 - **分享目标**（Web Share Target，仅 Chromium）：Manifest 的 `share_target` 把系统分享面板的文字、链接与文件 `POST` 到 `/share`。SW 拦下后把内容暂存到 IndexedDB `share`（只留最新一次），再 303 跳转到 `/share` 页面。页面复用对话列表选会话（桌面端在左栏，移动端在主区，顶部一条 Alert 可取消）；选中后输入框预填分享的文字与附件，由用户确认后发送。退出登录时连同暂存一起清除。
 - **图标**：`favicon.svg` 是 lucide `message-circle`，有未读时换成 `favicon-unread.svg`（`message-circle-more`），都随系统深浅色切换描边颜色。应用图标是同一图形，深色底、白色描边，另有一份 maskable 版本。PNG 由 `bash scripts/gen-icons.sh` 调用本机 Chrome 无头模式从 `public/icons/*.svg` 生成。
@@ -56,7 +56,7 @@ flowchart TB
 
 协议不兼容旧客户端，本地库只做增量迁移（见 [ADR-0013](../adr/0013-forward-only-migrations-after-1-0.md)），所以发布新版本后，旧页面要尽快重载（`lib/reload.ts`）：
 
-- **触发**：服务端以 `4002` 拒绝了旧的协议版本，此时同步 Worker 广播 `outdated`，`newest` 为 `Infinity`。标签页与同步 Worker 不是同一次构建：构建版本 `BUILD` 是构建时间，随每个请求一起带上，同步 Worker 不处理其他构建的请求，并广播 `outdated`，构建早于 `newest` 的标签页重载；`ready` 也带着同步 Worker 的构建，比它旧的标签页重载。本地库的版本号比代码新：同步 Worker 不碰本地库，请 Leader 标签页重载。懒加载的代码块加载失败（`vite:preloadError`）：旧文件在发布后已经不在了。
+- **触发**：服务端以 `4002` 拒绝了旧的协议版本，此时同步 Worker 广播 `outdated`，`newest` 为 `Infinity`。标签页与同步 Worker 不是同一次构建：构建版本 `BUILD` 是构建时间，随每个请求一起带上，同步 Worker 不处理其他构建的请求，并广播 `outdated`，构建早于 `newest` 的标签页重载；`ready` 也带着同步 Worker 的构建，比它旧的标签页重载。本地库的版本号比代码新：同步 Worker 不碰本地库，请 Leader 标签页重载。懒加载的代码块加载失败（`vite:preloadError`）、同步 Worker 的脚本加载失败，或同步 Worker 里按需加载 `ts-mls` 失败：旧文件在发布后已经不在了。
 - **只有新版本迁移本地库**：旧的同步 Worker 继续为同一构建的标签页服务，直到这些标签页重载、释放 Leader 锁；之后接任的是新版本的 Worker，由它迁移本地库。旧标签页抢到 Leader 锁时，会发现本地库比自己新，于是重载。
 - **推迟**：通话（包括来电在响）、录音（包括被打断后还没发出的录音）、上传进行中时不重载，每秒检查一次，结束后再重载。代价是：旧标签页在通话中占着 Leader 锁时，同一浏览器里新开的标签页会一直显示连接中。
 - **重载**：先让 Service Worker 检查更新（最多等 5 秒），再 `location.reload()`。重载前把当前构建记在 `sessionStorage`：重载后还是同一个构建（没拿到新版本），就不再重载，免得无限刷新。

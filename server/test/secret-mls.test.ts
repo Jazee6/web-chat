@@ -99,19 +99,18 @@ describe('secret chats with real MLS', () => {
     // a1 建组并把 b1 加进来；Welcome 是真实大小的
     const prepared = genuine((await ok(a1.c.call('secrets.prepare', { user_id: b.id }))).key_packages)
     expect(prepared.map((k) => k.device_id)).toEqual([b1.c.deviceId])
-    const created = await mls.create(
-      chatId,
+    const created = await mls.commit(
+      await mls.newGroup(chatId, pair, a.id, a1.c.deviceId),
       pair,
-      a.id,
-      a1.c.deviceId,
       prepared.map((k) => k.key_package),
+      [],
     )
     a1.state = created.state
     await ok(
       a1.c.call('secrets.create', {
         chat_id: chatId,
         random_id: randomId(),
-        welcome: created.welcome,
+        welcome: created.welcome!,
         adds: prepared.map(({ user_id, device_id }) => ({ user_id, device_id })),
       }),
     )

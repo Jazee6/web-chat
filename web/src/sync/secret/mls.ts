@@ -183,24 +183,16 @@ const addProposal = (data: string): Proposal => ({
   add: { keyPackage: decodeKeyPackage(data) },
 })
 
-/** 发起者建组并把 keyPackages 里的设备一起加入：返回纪元 1 的状态与 Welcome */
-export async function create(
-  chatId: string,
-  pair: readonly string[],
-  userId: string,
-  deviceId: string,
-  keyPackages: string[],
-): Promise<{ state: ClientState; welcome: string }> {
+/** 发起者建组：纪元 0，只有本设备；随后用 commit 把其他设备一起加入，进入纪元 1 */
+export async function newGroup(chatId: string, pair: readonly string[], userId: string, deviceId: string): Promise<ClientState> {
   const context = await contextFor(pair)
   const own = await generateKeyPackage({ credential: credentialOf(userId, deviceId), lifetime: LIFETIME, cipherSuite: context.cipherSuite })
-  const group = await createGroup({
+  return createGroup({
     context,
     groupId: enc.encode(chatId),
     keyPackage: own.publicPackage,
     privateKeyPackage: own.privatePackage,
   })
-  const res = await createCommit({ context, state: group, extraProposals: keyPackages.map(addProposal), ratchetTreeExtension: true })
-  return { state: res.newState, welcome: toBase64(encode(mlsMessageEncoder, res.welcome!)) }
 }
 
 /** 凭 Welcome 加入；本地的 KeyPackage 里哪一个对得上不知道，挨个试，返回用上的那个的序号 */
@@ -241,6 +233,18 @@ export async function commit(
     commit: toBase64(encode(mlsMessageEncoder, res.commit)),
     ...(res.welcome ? { welcome: toBase64(encode(mlsMessageEncoder, res.welcome)) } : {}),
   }
+}
+
+/** 每个 KeyPackage 能不能单独加入这个组：签名不对、不支持这个套件的会让整个提交失败，要先剔除 */
+export function usable(state: ClientState, pair: readonly string[], keyPackages: string[], removes: number[]): Promise<boolean[]> {
+  return Promise.all(
+    keyPackages.map((data) =>
+      commit(state, pair, [data], removes).then(
+        () => true,
+        () => false,
+      ),
+    ),
+  )
 }
 
 /** 处理别人的提交，返回新纪元的状态 */

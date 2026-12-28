@@ -118,10 +118,12 @@ async function fromCache(e: FetchEvent): Promise<Response> {
   if (hit) return hit
   const res = await fetch(e.request)
   if (res.ok && res.type === 'basic') {
+    // 要在返回之前复制：等缓存打开时，响应体已经被页面读走了
+    const copy = res.clone()
     e.waitUntil(
       caches
         .open(SHELL)
-        .then((cache) => cache.put(e.request, res.clone()))
+        .then((cache) => cache.put(e.request, copy))
         .catch(() => {}),
     )
   }
@@ -174,10 +176,11 @@ self.addEventListener('notificationclick', (e) => {
   const chatId = (e.notification.data as { chat_id?: string } | null)?.chat_id
   e.waitUntil(
     (async () => {
-      // 画中画小窗本身（about:blank）和其中嵌套的 iframe 都不能拿来打开会话
-      const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(
-        (w) => w.frameType !== 'nested' && new URL(w.url).origin === self.location.origin,
-      )
+      // 画中画小窗本身（about:blank）和其中嵌套的 iframe、没有脚本的介绍页都不能拿来打开会话
+      const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((w) => {
+        const url = new URL(w.url)
+        return w.frameType !== 'nested' && url.origin === self.location.origin && !LANDING_PATHS.has(url.pathname)
+      })
       const client = windows.find((w) => w.focused) ?? windows[0]
       if (!client) {
         await self.clients.openWindow(chatId ? `/c/${encodeURIComponent(chatId)}` : '/')
