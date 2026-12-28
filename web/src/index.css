@@ -96,6 +96,7 @@
   --color-bubble-foreground: var(--bubble-foreground);
   --color-bubble: var(--bubble);
   --color-overlay: var(--overlay);
+  --color-glass-hover: color-mix(in oklch, var(--glass), var(--foreground) 10%);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -106,6 +107,9 @@
 }
 
 :root {
+  /* 页面的高度与底部让出的安全区：iOS 弹出软键盘时由 lib/keyboard.ts 改成可见区域的高度，键盘盖着安全区，不用再让 */
+  --app-height: 100svh;
+  --safe-bottom: env(safe-area-inset-bottom);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -193,6 +197,15 @@
     --glass-edge: oklch(1 0 0 / 12%);
     --glass-highlight: oklch(1 0 0 / 16%);
     --glass-shadow: oklch(0 0 0 / 40%);
+  }
+}
+
+:root[data-keyboard] {
+  --safe-bottom: 0px;
+  overflow: hidden;
+  & body {
+    position: relative;
+    top: var(--app-top);
   }
 }
 

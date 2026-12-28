@@ -25,7 +25,6 @@ import { useOtherUnread } from '@/features/pip/use-other-unread'
 import { useSecretDialog, useSecretEpoch } from '@/features/secret/queries'
 import { PlayerSlot } from '@/features/voice/player-bar'
 import { useDocumentTitle } from '@/hooks/use-document-title'
-import { formatPresence } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { fadeInOutMotion } from '@/lib/presence'
 import { topics } from '@/sync/bridge'
@@ -88,12 +87,8 @@ function PrivateChat({ chatId, peerId, secret = false, ...jump }: { chatId: stri
       header={
         peer ? (
           <HeaderLink to="/u/$userId" params={{ userId: peerId }}>
-            <UserAvatar name={peer.name} image={peer.image} size="lg" />
-            <HeaderName
-              name={peer.name}
-              icon={secret && <LockIcon className="size-3 shrink-0" aria-label="Secret chat" />}
-              detail={presence && formatPresence(presence)}
-            />
+            <UserAvatar name={peer.name} image={peer.image} size="lg" online={presence?.status === 'online'} />
+            <HeaderName name={peer.name} icon={secret && <LockIcon className="size-3 shrink-0" aria-label="Secret chat" />} />
           </HeaderLink>
         ) : (
           <HeaderSkeleton />
@@ -207,8 +202,8 @@ function HeaderSkeleton() {
   )
 }
 
-/** 头像在上、名字在下，居中；比两侧按钮低一截，名字长了也不与它们重叠 */
-const HEADER_CENTER = 'relative flex max-w-full min-w-0 flex-col items-center'
+/** 头像在上、名字在下，居中；头像压着名字胶囊的上沿。比两侧按钮低一截，名字长了也不与它们重叠 */
+const HEADER_CENTER = 'relative flex max-w-full min-w-0 flex-col items-center *:first:z-10'
 
 /** 标题栏中央：点进资料页或群组信息；画中画里只显示，不跳转 */
 function HeaderLink(props: LinkProps & { children: ReactNode }) {
@@ -216,10 +211,10 @@ function HeaderLink(props: LinkProps & { children: ReactNode }) {
   return <Link {...props} className={cn(HEADER_CENTER, 'group/header rounded-3xl outline-none')} />
 }
 
-/** 头像下面的名字胶囊：后面跟着在线状态或成员数，放不下时先截掉它们 */
+/** 头像下面的名字胶囊：群组后面跟着成员数，放不下时先截掉它。私聊只有名字，在线是头像上的绿点，最后上线时间在资料页 */
 function HeaderName({ name, icon, detail }: { name: string; icon?: ReactNode; detail?: ReactNode }) {
   return (
-    <div className="relative -mt-1 flex max-w-full min-w-0 items-center gap-1.5 rounded-4xl glass px-3 py-1 text-xs/4 group-focus-visible/header:ring-[3px] group-focus-visible/header:ring-ring/50">
+    <div className="relative -mt-1 flex max-w-full min-w-0 items-center gap-1.5 rounded-4xl glass px-3 py-1 text-xs/4 transition-colors group-hover/header:bg-glass-hover group-focus-visible/header:ring-[3px] group-focus-visible/header:ring-ring/50">
       <h1 className="flex min-w-0 items-center gap-1 font-medium">
         {icon}
         <span className="truncate">{name}</span>
@@ -304,7 +299,7 @@ function ChatLayout({
   }, [])
 
   return (
-    <div className="relative flex h-svh flex-col">
+    <div className="relative flex h-(--app-height) flex-col">
       {children}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-10 h-18">
         <div className="absolute inset-x-3 top-1 flex justify-center *:pointer-events-auto">{header}</div>
@@ -317,7 +312,7 @@ function ChatLayout({
       </header>
       <div
         ref={measureFooter}
-        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col pb-[env(safe-area-inset-bottom)] *:pointer-events-auto"
+        className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col pb-(--safe-bottom) *:pointer-events-auto"
       >
         {footer}
       </div>
@@ -327,7 +322,7 @@ function ChatLayout({
 
 export function ChatNotFound() {
   return (
-    <div className="flex h-svh flex-col">
+    <div className="flex h-(--app-height) flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 px-3">
         {!inPip && <NavButton />}
         <PlayerSlot />

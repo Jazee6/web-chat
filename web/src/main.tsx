@@ -10,11 +10,13 @@ import { startGroupCalls } from './features/calls/group-session'
 import { startCalls } from './features/calls/session'
 import { startPush } from './features/notifications/push'
 import { inPip } from './features/pip/pip'
+import { trackKeyboard } from './lib/keyboard'
 import { requestReload } from './lib/reload'
 import { startTheme } from './lib/theme'
 import { startLeaderElection } from './sync/client'
 
 startTheme()
+trackKeyboard()
 
 // 离线外壳、推送通知与媒体缓存。开发时 /sw.js 由 vite.config.ts 映射到 src/sw/index.ts。
 // 不安全的上下文与部分浏览器的隐私窗口没有 Service Worker

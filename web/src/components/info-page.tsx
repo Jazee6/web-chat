@@ -10,10 +10,10 @@ import { PlayerSlot } from '@/features/voice/player-bar'
 export function InfoPage({ title, back, children }: { title: string; back: ReactNode; children: ReactNode }) {
   const { isMobile } = useSidebar()
   return (
-    <div className="relative h-svh">
+    <div className="relative h-(--app-height)">
       <h1 className="sr-only">{title}</h1>
       <div className="size-full overflow-y-auto edge-fade [--fade-top:2rem]">
-        <div className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-7 px-4 pt-8 pb-[calc(2rem+env(safe-area-inset-bottom))]">
+        <div className="mx-auto flex min-h-full w-full max-w-xl flex-col gap-7 px-4 pt-8 pb-[calc(2rem+var(--safe-bottom))]">
           {children}
         </div>
       </div>

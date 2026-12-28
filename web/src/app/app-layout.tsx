@@ -83,7 +83,7 @@ export function RedirectToSignIn() {
 function SessionEnded({ kept }: { kept: boolean }) {
   const [redirecting, setRedirecting] = useState(false)
   return (
-    <Empty className="h-svh">
+    <Empty className="h-(--app-height)">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <MonitorOffIcon />
@@ -116,7 +116,7 @@ function SessionEnded({ kept }: { kept: boolean }) {
 /** 同步 Worker 启动失败：浏览器不支持 OPFS、存储空间不足或本地库打不开 */
 function StorageFailed() {
   return (
-    <Empty className="h-svh">
+    <Empty className="h-(--app-height)">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <DatabaseIcon />
@@ -139,7 +139,7 @@ function StorageFailed() {
 
 function Offline() {
   return (
-    <Empty className="h-svh">
+    <Empty className="h-(--app-height)">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <WifiOffIcon />

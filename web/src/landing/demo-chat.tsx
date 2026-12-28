@@ -199,7 +199,7 @@ export function DemoChat({ copy }: { copy: Copy['demo'] }) {
           </Reveal>
         </div>
 
-        <div className="absolute inset-x-3 top-1 flex flex-col items-center">
+        <div className="absolute inset-x-3 top-1 flex flex-col items-center *:first:z-10">
           <Initial name={copy.group} size="lg" />
           <div className="-mt-1 flex h-6 items-center gap-1.5 rounded-full glass px-3 text-xs">
             <span className="font-medium">{copy.group} 🥾</span>

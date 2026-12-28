@@ -30,7 +30,7 @@ export function PhonePanel({
   return (
     <div
       data-bottom={bottom ? '' : undefined}
-      className="relative flex min-h-0 flex-1 flex-col [--bar:env(safe-area-inset-bottom)] data-bottom:[--bar:calc(4rem+env(safe-area-inset-bottom))]"
+      className="relative flex min-h-0 flex-1 flex-col [--bar:var(--safe-bottom)] data-bottom:[--bar:calc(4rem+var(--safe-bottom))]"
     >
       <SidebarContent
         className="edge-fade gap-0 pt-14 pb-(--bar) [--fade-bottom:var(--bar)] [--fade-top:3.5rem]"

@@ -11,7 +11,9 @@ const buttonVariants = cva(
         outline: 'border-border bg-input/30 hover:bg-input/50 hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground',
         secondary:
           'bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground',
-        ghost: 'hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:hover:bg-muted/50',
+        // 用前景色的淡影：放在白底、玻璃与灰底上都看得出来
+        ghost:
+          'hover:bg-foreground/7 hover:text-foreground aria-expanded:bg-foreground/7 aria-expanded:text-foreground dark:hover:bg-foreground/10 dark:aria-expanded:bg-foreground/10',
         'ghost-destructive': 'text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/20',
         destructive:
           'bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40',
@@ -22,7 +24,8 @@ const buttonVariants = cva(
         // 浮在内容上方（如消息区的回到底部）：不透明背景加描边，压在气泡上也看得清
         floating: 'border-border bg-background hover:bg-muted hover:text-foreground',
         // 浮在内容上方的圆钮与胶囊：标题栏、输入栏两侧。滚动中的内容从下面透过来
-        glass: 'glass active:not-aria-[haspopup]:translate-y-0 hover:text-foreground motion-safe:active:scale-95',
+        glass:
+          'glass active:not-aria-[haspopup]:translate-y-0 hover:bg-glass-hover hover:text-foreground aria-expanded:bg-glass-hover motion-safe:active:scale-95',
         // 放在主色底上（如自己发的气泡里）：颜色反过来
         inverse: 'bg-primary-foreground text-primary hover:bg-primary-foreground/85',
         // 包着图片（如贴纸面板里的一张）：不加底色，悬停或打开菜单时盖一层蒙层

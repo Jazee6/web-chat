@@ -7,7 +7,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 /** 地址不存在（手输或过期的链接） */
 export function NotFoundPage() {
   return (
-    <div className="flex h-svh flex-col">
+    <div className="flex h-(--app-height) flex-col">
       <Empty>
         <EmptyHeader>
           <EmptyMedia variant="icon">

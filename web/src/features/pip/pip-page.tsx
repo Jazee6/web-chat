@@ -9,7 +9,7 @@ import { ChatPage } from '@/features/chat/chat-page'
 export function PipPage({ boot, chatId }: { boot: Boot; chatId: string }) {
   if (!boot.me) {
     return (
-      <Empty className="h-svh">
+      <Empty className="h-(--app-height)">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <LogInIcon />

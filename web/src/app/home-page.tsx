@@ -11,14 +11,14 @@ export function HomePage() {
 
   if (isMobile) {
     return (
-      <div className="flex h-svh flex-col">
+      <div className="flex h-(--app-height) flex-col">
         <SidebarPanels />
       </div>
     )
   }
 
   return (
-    <div className="flex h-svh flex-col">
+    <div className="flex h-(--app-height) flex-col">
       <header className="flex h-12 shrink-0 items-center gap-2 px-3">
         <SidebarTrigger variant="glass" size="icon-lg" />
         <PlayerSlot />
