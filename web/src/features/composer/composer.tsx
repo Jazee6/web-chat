@@ -281,11 +281,11 @@ export function Composer({
 
   // 打开会话就可以直接打字；触屏上不自动聚焦，免得一进来就弹出键盘
   useEffect(() => {
-    if (matchMedia('(pointer: fine)').matches) textareaRef.current?.focus()
+    if (matchMedia('(pointer: fine)').matches) textareaRef.current?.focus({ preventScroll: true })
   }, [chatId])
 
   useEffect(() => {
-    if (target) textareaRef.current?.focus()
+    if (target) textareaRef.current?.focus({ preventScroll: true })
   }, [target])
 
   // 把文件拖进页面任意位置即加入附件栏；编辑消息时不接收
@@ -305,7 +305,7 @@ export function Composer({
         toast.add({ type: 'info', title: 'Shared text was shortened', description: `Messages can be up to ${MAX_TEXT_LENGTH} characters.` })
     }
     if (shared.files.length > 0) addFiles(shared.files, 'auto')
-    textareaRef.current?.focus()
+    textareaRef.current?.focus({ preventScroll: true })
   }, [chatId, addFiles])
   useEffect(() => {
     if (textOnly) return
@@ -317,7 +317,7 @@ export function Composer({
       if (!hasFiles(e)) return
       e.preventDefault()
       addFiles([...e.dataTransfer!.files], 'auto')
-      textareaRef.current?.focus()
+      textareaRef.current?.focus({ preventScroll: true })
     }
     addEventListener('dragover', over)
     addEventListener('drop', drop)
@@ -330,7 +330,7 @@ export function Composer({
   const pick = (e: React.ChangeEvent<HTMLInputElement>, as: AttachAs) => {
     attachments.add([...(e.target.files ?? [])], as)
     e.target.value = ''
-    textareaRef.current?.focus()
+    textareaRef.current?.focus({ preventScroll: true })
   }
 
   const saveEdit = async (seq: number) => {
