@@ -141,6 +141,10 @@ let queue: Promise<unknown> = Promise.resolve()
 let reconcileQueued = false
 let speakingTimer: ReturnType<typeof setInterval> | undefined
 let rejoins = 0
+/** 每次离开通话时加一：等待期间变了，说明已经离开，等到的结果作废 */
+let generation = 0
+/** 正在打开各路设备的那一代：要等授权，期间再点不重复打开，否则先打开的那个没人关 */
+const opening: Record<CallSlot, number> = { mic: -1, camera: -1, screen: -1 }
 /** 在通话里时持有的 Web Lock；同步 Worker 排队等它，拿到即说明这个标签页没了（崩溃、被杀），替它离开 */
 let releaseLock: (() => void) | null = null
 
@@ -292,17 +296,22 @@ export async function toggleGroupMic() {
   if (view.phase !== 'active' || !call) return
   if (!mic) {
     // 第一次开麦：取麦克风并发布（服务端随之记为开麦）
+    if (opening.mic === generation) return
+    const gen = (opening.mic = generation)
     try {
       const opened = await getMic()
-      if (view.phase !== 'active' || view.call?.call_id !== call.call_id) return opened.close()
+      if (gen !== generation) return opened.close()
       mic = opened
       set({ mic: true })
       await enqueue(() => publish('mic', opened.track))
     } catch (e) {
+      if (gen !== generation) return
       mic?.close()
       mic = null
       set({ mic: false })
-      if (view.phase === 'active') report(e, "Couldn't turn on the microphone")
+      report(e, "Couldn't turn on the microphone")
+    } finally {
+      if (opening.mic === gen) opening.mic = -1
     }
     return
   }
@@ -310,7 +319,8 @@ export async function toggleGroupMic() {
   const on = !view.mic
   mic.enabled = on
   set({ mic: on })
-  op('muteGroupCall', { chatId: call.chat_id, callId: call.call_id, muted: !on }).catch(() => {})
+  // 与发布排在一起：第一次开麦还在发布时就静音，先到服务端会被随后的发布盖成开麦
+  enqueue(() => op('muteGroupCall', { chatId: call.chat_id, callId: call.call_id, muted: !on })).catch(() => {})
 }
 
 export async function toggleGroupCamera() {
@@ -323,10 +333,12 @@ export async function toggleGroupCamera() {
     await enqueue(() => unpublish('camera')).catch((e: unknown) => report(e, "Couldn't turn off the camera"))
     return
   }
+  if (opening.camera === generation) return
+  const gen = (opening.camera = generation)
   try {
     const opened = await openCamera()
     // 等授权期间离开了
-    if (view.phase !== 'active') return opened.close()
+    if (gen !== generation) return opened.close()
     camera = opened
     // 换了摄像头（选了别的、前后翻转、插拔）：换轨道，不重新协商
     opened.onStream = (stream) => {
@@ -338,10 +350,13 @@ export async function toggleGroupCamera() {
     set({ camera: opened.stream })
     await enqueue(() => publish('camera', opened.track, CAMERA_ENCODINGS))
   } catch (e) {
+    if (gen !== generation) return
     camera?.close()
     camera = null
     set({ camera: null })
     report(e, "Couldn't turn on the camera")
+  } finally {
+    if (opening.camera === gen) opening.camera = -1
   }
 }
 
@@ -353,14 +368,18 @@ export function flipGroupCamera() {
 export async function toggleGroupScreen() {
   if (view.phase !== 'active') return
   if (view.screen) return stopScreen()
+  if (opening.screen === generation) return
+  const gen = (opening.screen = generation)
   let stream: MediaStream
   try {
     stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
   } catch {
     return // 用户取消了选择
+  } finally {
+    if (opening.screen === gen) opening.screen = -1
   }
   // 等授权期间已离开群组通话：立即停掉轨道
-  if (view.phase !== 'active') {
+  if (gen !== generation) {
     stopStream(stream)
     return
   }
@@ -371,6 +390,7 @@ export async function toggleGroupScreen() {
   set({ screen: stream })
   await enqueue(() => publish('screen', track)).catch((e: unknown) => {
     stopStream(stream)
+    if (gen !== generation) return
     set({ screen: null })
     report(e, "Couldn't share the screen")
   })
@@ -593,6 +613,7 @@ function finish(reason: string | null) {
 }
 
 function release() {
+  generation++
   releaseLock?.()
   releaseLock = null
   clearInterval(speakingTimer)

@@ -115,6 +115,11 @@ let lostTimer: ReturnType<typeof setTimeout> | undefined
 let lingerTimer: ReturnType<typeof setTimeout> | undefined
 /** 本标签页是通话所在的标签页 */
 let owner = false
+/** 每次收起本地媒体与连接时加一：等待期间变了，说明那通通话已经结束，等到的结果作废 */
+let generation = 0
+/** 正在打开摄像头、选择屏幕的那一代：要等授权，期间再点不重复打开，否则先打开的那个没人关 */
+let openingCamera = -1
+let openingScreen = -1
 /** 连接建好之前到达的信令（被叫方接听后，主叫方的 offer 可能先于接听的结果到达） */
 let queued: Signal[] = []
 /** 串行化入站信令的解压与处理，避免连续信令乱序到达打乱 SDP 状态机 */
@@ -216,7 +221,7 @@ export async function startCall(chatId: string, peerId: string, relay: boolean):
   try {
     const opened = await getMic()
     if (!pending()) return opened.close()
-    mic = opened
+    adoptMic(opened)
     const res = await op('startCall', { chatId, callId })
     iceServers = res.iceServers
     if (!pending()) {
@@ -257,7 +262,7 @@ export async function acceptCall(relay: boolean): Promise<void> {
   try {
     const opened = await getMic()
     if (!pending()) return opened.close()
-    mic = opened
+    adoptMic(opened)
     const res = await op('acceptCall', { chatId: call.chat_id, callId: call.call_id })
     if (!pending()) {
       void op('endCall', { chatId: call.chat_id, callId: call.call_id }).catch(() => {})
@@ -305,17 +310,25 @@ export function toggleMic() {
   sendState()
 }
 
+/** 用上刚取到的麦克风：取到之前可能已经点了静音 */
+function adoptMic(opened: Microphone) {
+  mic = opened
+  opened.enabled = view.mic
+}
+
 export async function toggleCamera() {
   if (camera) {
     camera.close()
     camera = null
-    await sender('camera')?.replaceTrack(null)
     set({ camera: null })
+    await sender('camera')?.replaceTrack(null)
   } else {
+    if (openingCamera === generation) return
+    const gen = (openingCamera = generation)
     try {
       const opened = await openCamera()
       // 等授权期间挂断了
-      if (view.phase !== 'active' && view.phase !== 'connecting') return opened.close()
+      if (gen !== generation || (view.phase !== 'active' && view.phase !== 'connecting')) return opened.close()
       camera = opened
       // 换了摄像头（选了别的、前后翻转、插拔）：换轨道，不重新协商
       opened.onStream = (stream) => {
@@ -325,6 +338,10 @@ export async function toggleCamera() {
       await sender('camera')?.replaceTrack(opened.track)
       set({ camera: opened.stream })
     } catch (e) {
+      if (gen !== generation) return
+      camera?.close()
+      camera = null
+      set({ camera: null })
       // 通话还在继续，用 Toast 提示（view.error 只在结束界面上显示）
       console.warn("couldn't turn on the camera", e)
       toast.add({
@@ -333,6 +350,8 @@ export async function toggleCamera() {
         description: e instanceof DOMException && e.name === 'NotAllowedError' ? 'Permission was denied.' : undefined,
       })
       return
+    } finally {
+      if (openingCamera === gen) openingCamera = -1
     }
   }
   sendState()
@@ -347,22 +366,28 @@ export const screenShareSupported = typeof navigator.mediaDevices?.getDisplayMed
 
 export async function toggleScreen() {
   if (view.screen) return stopScreen()
+  if (openingScreen === generation) return
+  const gen = (openingScreen = generation)
+  let stream: MediaStream | null = null
   try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })
     // 等授权期间通话可能已经结束
-    if (view.phase !== 'active' && view.phase !== 'connecting') {
-      stopStream(stream)
-      return
-    }
+    if (gen !== generation || (view.phase !== 'active' && view.phase !== 'connecting')) return stopStream(stream)
     const track = stream.getVideoTracks()[0]!
     track.contentHint = 'detail'
     // 用户在浏览器自带的"停止共享"里结束
     track.addEventListener('ended', () => void stopScreen())
     await sender('screen')?.replaceTrack(track)
+    if (gen !== generation) return stopStream(stream)
     set({ screen: stream })
     sendState()
-  } catch {
-    // 用户取消了选择
+  } catch (e) {
+    // 用户取消了选择；或者选好时连接已经关了，不能让屏幕继续被采集
+    if (!stream) return
+    stopStream(stream)
+    console.warn("couldn't share the screen", e)
+  } finally {
+    if (openingScreen === gen) openingScreen = -1
   }
 }
 
@@ -573,6 +598,7 @@ function reset() {
 }
 
 function releaseLocal() {
+  generation++
   stopTone()
   clearTimeout(connectTimer)
   clearTimeout(restartTimer)
