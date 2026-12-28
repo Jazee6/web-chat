@@ -48,6 +48,9 @@ export function needsReconcile(createdAt: number, now: number): boolean {
   return now - createdAt >= DEDUP_WINDOW_MS - 60_000
 }
 
+/** 对账时往回翻到比写下的时间再早这么多为止：本机与服务端的时钟可能不一致 */
+export const RECONCILE_MARGIN_MS = 10 * 60_000
+
 const RECONNECT_BASE_MS = 1000
 const RECONNECT_MAX_MS = 30_000
 

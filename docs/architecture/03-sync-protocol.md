@@ -62,7 +62,7 @@ sequenceDiagram
 - **幂等**：同一个 `(sender_id, random_id)` 在 10 分钟内重复提交时，返回第一次的 `{seq, pts, date}`，不会重复写入。
 - **重连后重发 outbox**：
   - 创建不到 10 分钟的条目：直接重发，由服务端去重。
-  - 更早的条目：先对所在会话执行 `sync.chat`，用返回消息里自己的 `random_id` 对账，只重发确实没有落库的条目。这样可以避免"确认丢失，几小时后才重连"导致的重复消息。
+  - 更早的条目：先对所在会话执行 `sync.chat`，用返回消息里自己的 `random_id` 对账，只重发确实没有落库的条目。返回 `too_long` 时窗口只剩最新一页，再用 `messages.history` 往回翻，直到早于这条写下的时间（留 10 分钟时钟误差）。这样可以避免"确认丢失，几小时后才重连"导致的重复消息。
 - **多设备回显**：发送者的其他设备通过 `UserDO` 直接收到该消息的更新，不再经过扇出。发起设备自己也会收到这组 `upd`（其中的 `user` 更新推进 `user_pts`，否则会出现缺口），并且**先于** `res` 到达，客户端要能先按 `random_id` 对账 outbox。
 - **发送即已读**：发送成功后，把发送者的 `last_read_seq` 设为新 `seq`（与 Telegram 一致），保证 `unread = top_seq − last_read_seq` 不会把自己发的消息算进未读。
 
@@ -103,8 +103,7 @@ sequenceDiagram
   C->>U: 建立 WS，req sync.user {pts: local_user_pts}
   U->>U: SELECT * FROM dialogs WHERE pts > ? （读额度）
   U-->>C: {dialogs:[变化的行，含墓碑], relations:[变化的关系，含墓碑], settings: 完整设置或 null, calls:[新的最近通话], pts}
-  C->>C: 对比每个 dialog 的 chat_pts 与本地 local_chat_pts
-  loop 仅针对可见 / 置顶 / 最近打开的会话
+  loop 仅针对正在查看的会话
     C->>U: req sync.chat {chat_id, pts: local_chat_pts, limit: 100}
     U->>Ch: RPC diff(user_id, pts, limit)
     Ch->>Ch: SELECT … WHERE pts > ? ORDER BY pts LIMIT ?
@@ -115,9 +114,11 @@ sequenceDiagram
 ```
 
 - `sync.user` 一次就能拿回对话列表的全部变化，成本 = 1 个 WS 消息（1/20 请求）+ 扫描几百行读取。
+- `sync.user` 被服务端拒绝（内部错误、限流）时自己退避重试，不挡住后面的步骤：发件箱、已读、草稿都不依赖它。
 - `sync.chat` **懒加载**：只同步用户会看到的会话，其余会话等打开时再同步。每次同步 = 1 个 `ChatDO` 请求。
 - **打开会话时总是先执行一次 `sync.chat`**。这是"只推不存"类更新的补齐点（见下一节）。返回里另带当前置顶消息的 `seq` 列表（`pinned`，后置顶的在前，前成员只含离开前的），本地没有的随即用 `messages.get` 拉取。
 - `too_long`：变化超过 `limit` 时，客户端丢弃该会话的本地消息窗口，从 `top_seq` 往回加载一页，其余靠向上滚动时分页补齐（等价于 Telegram 的 `channelDifferenceTooLong`）。
+- **窗口换掉时在途的请求作废**：重建窗口、被重新加入、删除对话之前发出的 `sync.chat` 与 `messages.history`，返回时不写入本地，否则会在"`min_seq` 之后连续"的窗口里留下补不上的空洞。
 
 ## 哪些更新持久化到 UserDO
 

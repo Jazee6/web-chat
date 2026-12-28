@@ -219,6 +219,12 @@ test('dialogNameFilter ANDs every term', () => {
   expect(dialogNameFilter(['a', 'b']).params).toEqual(['%a%', '%a%', '%b%', '%b%'])
 })
 
+test('searching inside a chat starts from the full-text matches, not from every message of the chat', () => {
+  const { sql, params } = messageSearch(['hello'], { chatId: CHAT, limit: 20 })
+  const plan = store.query(`EXPLAIN QUERY PLAN ${sql}`, params).map((r) => String(r.detail))
+  expect(plan.find((step) => /^(SEARCH|SCAN) s\b/.test(step))).toContain('INTEGER PRIMARY KEY (rowid=?)')
+})
+
 describe('aliases', () => {
   const PEER = 'peer'
   const PRIVATE = `p:${ME}:${PEER}`

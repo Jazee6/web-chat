@@ -37,7 +37,7 @@ import { MEDIA_ORIGIN } from '@/lib/deploy'
 import { deleteBlobs, saveBlobs } from './blobs'
 import { OpFailure, type OpError, type Ops, type OutgoingMessage, type WorkerMessage } from './bridge'
 import { OfflineError, type Connection, type RpcResult } from './connection'
-import { GAP_WAIT_MS, classify, drain, needsReconcile } from './logic'
+import { GAP_WAIT_MS, RECONCILE_MARGIN_MS, classify, drain, needsReconcile, reconnectDelay } from './logic'
 import type { Binding, SealedMedia, SecretPayload, SecretReaction } from './secret/format'
 import { SecretError, Secrets } from './secret/secrets'
 import { sealedMedia, uploadedMedia, type NewOutboxRow, type OutboxLink, type OutboxMedia, type OutboxRow, type Store } from './store'
@@ -50,6 +50,8 @@ const MEMBER_ACTIONS = new Set(['chat_create', 'members_add', 'member_remove', '
 const PAGE_SIZE = 50
 /** 同一会话的已读上报间隔，见 04 § 已读回执 */
 const READ_THROTTLE_MS = 2000
+/** 已读上报失败后等多久再报 */
+const READ_RETRY_MS = 15_000
 /** 标签页可见性上报的有效期：可见的标签页定期上报，崩溃或被冻结的标签页过期后不再算数 */
 const TAB_TTL_MS = PRESENCE_RENEW_MS + 20_000
 /** 秘密聊天的写入遇到纪元过期时，追上之后最多试几次 */
@@ -119,6 +121,11 @@ export class Engine {
   /** 本机的推送订阅：undefined 表示标签页还没告知；sentPush 为这条连接上最近一次上报的值（JSON） */
   private push: PushSubscriptionKeys | null | undefined
   private sentPush: string | null = null
+  /** 会话的本地窗口换过几次（丢弃重建、重新加入、删除）：之前发出的请求返回时据此丢弃，免得把旧窗口写回来、留下空洞 */
+  private windows = new Map<string, number>()
+  /** 服务端也没有的回复引用：`${chat_id}:${seq}`，不再问 */
+  private absentReplies = new Set<string>()
+  private userRetryTimer: ReturnType<typeof setTimeout> | undefined
   /** 正在拉取更早历史的会话，防滚动与搜索补齐并发重复 RPC */
   private loadingOlder = new Map<string, { limit: number; run: Promise<{ done: boolean }> }>()
   private presenceTimer: ReturnType<typeof setInterval>
@@ -148,6 +155,7 @@ export class Engine {
     clearInterval(this.presenceTimer)
     clearTimeout(this.userTimer)
     this.userTimer = undefined
+    clearTimeout(this.userRetryTimer)
     for (const timer of this.chatTimers.values()) clearTimeout(timer)
     this.chatTimers.clear()
     for (const timer of this.readTimers.values()) clearTimeout(timer)
@@ -156,7 +164,10 @@ export class Engine {
 
   // ---------- 连接生命周期 ----------
 
-  /** 连上后：先报设备状态（新连接默认不可见），再对话列表差量 → 正在查看的会话差量 → 重发发件箱 */
+  /**
+   * 连上后：先报设备状态（新连接默认不可见），再对话列表差量 → 正在查看的会话差量 → 重发发件箱。
+   * 对话列表没拉到时自己重试，其余的照常进行
+   */
   async onOpen() {
     this.sentPresence = null
     void this.updatePresence()
@@ -165,8 +176,10 @@ export class Engine {
     this.reportPush().catch(ignoreOffline)
     // 断线期间的来电与本设备的通话：通话所在的设备由服务端在这里认领回来
     this.refreshCall().catch(ignoreOffline)
+    // 上一个同步 Worker 没来得及报的
+    for (const { chat_id, seq } of this.store.pendingReads()) this.reads.set(chat_id, Math.max(seq, this.reads.get(chat_id) ?? 0))
     try {
-      await this.syncUser()
+      await this.pullUser()
       // 秘密聊天的检查各自进行，加入了的随即发发件箱
       this.secrets.onOpen().catch(ignoreOffline)
       await Promise.all([...new Set(this.viewing.values())].map((chatId) => this.syncChat(chatId).catch(ignoreOffline)))
@@ -180,14 +193,14 @@ export class Engine {
     }
   }
 
+  /** 一帧在一个事务里应用：一条新消息的会话更新与对话行更新在同一帧里，UI 只刷新一次 */
   onUpdates(updates: Update[]) {
-    for (const u of updates) {
-      if (u.k === 'chat') {
-        this.onChatUpdate(u)
-        continue
+    this.store.tx(() => {
+      for (const u of updates) {
+        if (u.k === 'chat') this.onChatUpdate(u)
+        else this.onUserUpdate({ pts: u.pts, count: 1, ev: u.ev })
       }
-      this.onUserUpdate({ pts: u.pts, count: 1, ev: u.ev })
-    }
+    })
   }
 
   // ---------- 用户序列 ----------
@@ -199,7 +212,7 @@ export class Engine {
       this.userPending.push(item)
       this.userTimer ??= setTimeout(() => {
         this.userTimer = undefined
-        if (this.userPending.length > 0) this.syncUser().catch(ignoreOffline)
+        if (this.userPending.length > 0) this.pullUser().catch(ignoreOffline)
       }, GAP_WAIT_MS)
       return
     }
@@ -240,6 +253,7 @@ export class Engine {
   private putDialog(dialog: Dialog) {
     const known = this.store.dialogKind(dialog.chat_id) !== null
     if (this.store.upsertDialog(dialog)) this.resetChat(dialog.chat_id)
+    if (dialog.status === 'deleted') this.replaceWindow(dialog.chat_id)
     if (dialog.kind === 'secret' && dialog.status === 'deleted') {
       this.secrets.forgetChat(dialog.chat_id)
     }
@@ -254,12 +268,32 @@ export class Engine {
     }
   }
 
-  /** 前成员被重新加入：本地窗口已丢弃，清掉缓存的乱序更新；正在查看时立即从头同步 */
+  private replaceWindow(chatId: string) {
+    this.windows.set(chatId, (this.windows.get(chatId) ?? 0) + 1)
+    for (const key of this.absentReplies) if (key.startsWith(`${chatId}:`)) this.absentReplies.delete(key)
+  }
+
+  /** 前成员被重新加入：本地窗口已丢弃，清掉缓存的乱序更新；正在查看时立即从头同步（在途的同步会自己重来） */
   private resetChat(chatId: string) {
+    this.replaceWindow(chatId)
     this.chatPending.delete(chatId)
     clearTimeout(this.chatTimers.get(chatId))
     this.chatTimers.delete(chatId)
     if (this.isViewed(chatId)) queueMicrotask(() => this.syncChat(chatId).catch(ignoreOffline))
+  }
+
+  /** 拉取对话列表差量；服务端出错时退避重试（断线的等重连），不影响调用方接着做别的 */
+  private async pullUser(attempt = 0) {
+    clearTimeout(this.userRetryTimer)
+    try {
+      await this.syncUser()
+    } catch (e) {
+      if (e instanceof OfflineError) throw e
+      console.error('sync.user failed', e)
+      this.userRetryTimer = setTimeout(() => {
+        if (this.conn.online) this.pullUser(attempt + 1).catch(ignoreOffline)
+      }, reconnectDelay(attempt))
+    }
   }
 
   private syncUser(): Promise<void> {
@@ -361,12 +395,20 @@ export class Engine {
     return running
   }
 
-  private async doSyncChat(chatId: string) {
+  private async doSyncChat(chatId: string): Promise<void> {
+    const version = this.windows.get(chatId)
+    // 等待期间窗口换了：这次的结果作废；重新加入的从头再来，删除了的就此停下
+    const replaced = () => this.windows.get(chatId) !== version
+    const restart = () => (this.store.dialogStatus(chatId) === null ? undefined : this.doSyncChat(chatId))
     const before = this.store.chatState(chatId)
     const r = unwrap(await this.conn.request('sync.chat', { chat_id: chatId, pts: before?.pts ?? 0, limit: MAX_PAGE_LIMIT }))
-    // 置顶的消息可能早于本地的窗口：本地窗口落定之后再拉（too_long 时会先丢弃整个窗口）
-    const fetchPinned = () => {
-      if (r.pinned.length > 0) this.fetchMessages(chatId, r.pinned).catch(ignoreOffline)
+    if (replaced()) return restart()
+    // 置顶的消息可能早于本地的窗口：本地窗口落定之后再拉（too_long 时会先丢弃整个窗口）。
+    // 回复引用平时随消息拉取，那次中断了的在这里补上
+    const fetchQuoted = () => {
+      const replies = this.store.missingReplies(chatId, MAX_PAGE_LIMIT).filter((seq) => !this.absentReplies.has(`${chatId}:${seq}`))
+      const seqs = [...r.pinned, ...replies]
+      if (seqs.length > 0) this.fetchMessages(chatId, seqs).catch(ignoreOffline)
     }
     if (!r.too_long) {
       this.store.tx(() => {
@@ -376,11 +418,13 @@ export class Engine {
         this.store.setChatState(chatId, { pts: Math.max(cur?.pts ?? 0, r.pts), min_seq: cur?.min_seq ?? 1 })
         this.drainChat(chatId)
       })
-      fetchPinned()
+      fetchQuoted()
       return
     }
     // 变化太多：丢弃本地窗口，从最新一页重新开始，更早的靠向上滚动补齐
     const page = unwrap(await this.conn.request('messages.history', { chat_id: chatId, limit: PAGE_SIZE }))
+    if (replaced()) return restart()
+    this.replaceWindow(chatId)
     this.store.tx(() => {
       const cur = this.store.chatState(chatId)
       this.store.dropMessages(chatId)
@@ -389,7 +433,7 @@ export class Engine {
       this.store.setChatState(chatId, { pts: Math.max(cur?.pts ?? 0, r.pts), min_seq: pageStart(page.messages, PAGE_SIZE) })
       this.drainChat(chatId)
     })
-    fetchPinned()
+    fetchQuoted()
   }
 
   /**
@@ -403,6 +447,8 @@ export class Engine {
     for (const key of keys) this.fetchingReplies.add(key)
     try {
       const r = unwrap(await this.conn.request('messages.get', { chat_id: chatId, seqs: missing.slice(0, MAX_PAGE_LIMIT) }))
+      const got = new Set(r.messages.map((m) => m.seq))
+      for (const seq of missing.slice(0, MAX_PAGE_LIMIT)) if (!got.has(seq)) this.absentReplies.add(`${chatId}:${seq}`)
       this.store.tx(() => this.store.putMessages(chatId, r.messages))
       if (r.messages.some((m) => m.kind === 'cipher')) this.secrets.unseal()
       const ids = this.store.missingUserIds(r.messages.map((m) => m.sender_id))
@@ -443,11 +489,11 @@ export class Engine {
       // 秘密聊天在本设备加入之前发不了：加入后 Secrets 会再 kick
       if (isSecret(chatId) && !this.secrets.ready(chatId)) return
       try {
-        // 确认可能丢失：先拉差量，用自己的 random_id 对账，只重发确实没有落库的
+        // 确认可能丢失：用自己的 random_id 对账，只重发确实没有落库的
         if (!reconciled && needsReconcile(row.created_at, Date.now())) {
-          await this.syncChat(chatId)
+          const sent = await this.findSent(row)
           reconciled = true
-          if (this.store.sentRandomIds(chatId, [row.random_id]).has(row.random_id)) {
+          if (sent) {
             this.store.tx(() => this.store.deleteOutbox(row.random_id))
             void deleteBlobs(row.random_id)
             continue
@@ -466,6 +512,22 @@ export class Engine {
         console.error('send failed', e)
         this.store.tx(() => this.store.setOutboxState(row, 'failed'))
       }
+    }
+  }
+
+  /**
+   * 这条消息是否已经落库：先拉差量，差量太长、窗口只剩最新一页时往回翻，直到早于它写下的时间。
+   * 后面的条目写得更晚，翻到的历史也覆盖了它们，写入本地时就移出了发件箱
+   */
+  private async findSent(row: OutboxRow): Promise<boolean> {
+    const chatId = row.chat_id
+    await this.syncChat(chatId)
+    for (;;) {
+      if (this.store.sentRandomIds(chatId, [row.random_id]).has(row.random_id)) return true
+      const state = this.store.chatState(chatId)
+      const start = this.store.windowStart(chatId)
+      if (!state || state.min_seq <= 1 || start === null || start < row.created_at - RECONCILE_MARGIN_MS) return false
+      await this.loadOlder({ chatId, limit: MAX_PAGE_LIMIT })
     }
   }
 
@@ -963,9 +1025,9 @@ export class Engine {
   }
 
   /** 同一会话每 READ_THROTTLE_MS 最多上报一次，窗口内取最大位置 */
-  private scheduleRead(chatId: string) {
+  private scheduleRead(chatId: string, interval = READ_THROTTLE_MS) {
     if (this.readTimers.has(chatId)) return
-    const wait = Math.max(0, (this.readSentAt.get(chatId) ?? 0) + READ_THROTTLE_MS - Date.now())
+    const wait = Math.max(0, (this.readSentAt.get(chatId) ?? 0) + interval - Date.now())
     this.readTimers.set(
       chatId,
       setTimeout(() => {
@@ -980,13 +1042,21 @@ export class Engine {
     if (seq === undefined || !this.conn.online) return
     this.reads.delete(chatId)
     this.readSentAt.set(chatId, Date.now())
+    const requeue = () => this.reads.set(chatId, Math.max(seq, this.reads.get(chatId) ?? 0))
     try {
       const res = await this.conn.request('messages.read', { chat_id: chatId, max_seq: seq })
       if (!res.ok) console.error('messages.read failed', res.e)
+      // 服务端暂时出错或被限流：放回队列，过一会儿再报
+      if (!res.ok && (res.e === 'internal' || res.e === 'rate_limited')) {
+        requeue()
+        this.scheduleRead(chatId, READ_RETRY_MS)
+        return
+      }
+      this.store.tx(() => this.store.ackRead(chatId, seq))
     } catch (e) {
       // 断线：放回队列，重连后再报
       if (!(e instanceof OfflineError)) throw e
-      this.reads.set(chatId, Math.max(seq, this.reads.get(chatId) ?? 0))
+      requeue()
     }
   }
 
@@ -998,8 +1068,11 @@ export class Engine {
       if (existing) await existing.run.catch(() => {})
       const state = this.store.chatState(chatId)
       if (!state || state.min_seq <= 1) return { done: true }
+      const version = this.windows.get(chatId)
       const size = Math.min(limit, MAX_PAGE_LIMIT)
       const page = unwrap(await this.conn.request('messages.history', { chat_id: chatId, before_seq: state.min_seq, limit: size }))
+      // 等待期间窗口换了：这一页接不上新的窗口，由界面按新的位置再要
+      if (this.windows.get(chatId) !== version) return { done: false }
       // 秘密聊天翻到本设备加入之前就停：再往前的都解不开
       const start = isSecret(chatId) && this.secrets.reachedJoin(chatId, page.messages) ? 1 : pageStart(page.messages, size)
       this.store.tx(() => {
@@ -1475,7 +1548,6 @@ function isSecret(chatId: string) {
   return parseSecretChatId(chatId) !== null
 }
 
-/** 一页历史消息的起点；不足一页说明已经到了会话开头 */
 /** user 更新里提到的用户 */
 function userEventIds(ev: UserEvent): string[] {
   switch (ev.type) {

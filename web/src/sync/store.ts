@@ -444,6 +444,9 @@ export function intact(db: Database): boolean {
   }
 }
 
+/** kv 里还没报给服务端的已读位置的键前缀 */
+const READ_KEY = 'read:'
+
 /** 定时器的最大延迟（约 24.8 天），更久的会立即触发 */
 const MAX_TIMER_MS = 2 ** 31 - 1
 
@@ -636,6 +639,7 @@ export class Store {
     for (const table of ['dialogs', 'messages', 'chats', 'chat_members', 'outbox', 'drafts', 'played', 'secret_groups', 'secret_epochs']) {
       this.db.exec({ sql: `DELETE FROM ${table} WHERE chat_id = ?`, bind: [chatId] })
     }
+    this.db.exec({ sql: 'DELETE FROM kv WHERE key = ?', bind: [READ_KEY + chatId] })
     this.touch(
       topics.dialogs,
       topics.dialog(chatId),
@@ -649,9 +653,10 @@ export class Store {
 
   // ---------- 草稿 ----------
 
-  /** 服务端的草稿：本地有未确认的修改时以本地为准 */
+  /** 服务端的草稿：本地有未确认的修改时以本地为准；刚发出、还没确认的消息发到之后服务端会清空它，在那之前不采用 */
   private putServerDraft(chatId: string, draft: Draft | null) {
     if (this.db.selectValue('SELECT dirty FROM drafts WHERE chat_id = ?', [chatId]) === 1) return
+    if (draft && this.clearsDraft(chatId)) return
     if (draft) {
       this.db.exec({
         sql: `INSERT INTO drafts (chat_id, text, reply_to, dirty) VALUES (?, ?, ?, 0)
@@ -662,6 +667,16 @@ export class Store {
       this.db.exec({ sql: 'DELETE FROM drafts WHERE chat_id = ?', bind: [chatId] })
     }
     this.touch(topics.drafts)
+  }
+
+  /** 有等待发送、发到之后会清空草稿的消息（贴纸不会） */
+  private clearsDraft(chatId: string): boolean {
+    const row = this.db.selectValue(
+      `SELECT 1 FROM outbox WHERE chat_id = ? AND state = 'pending'
+         AND (kind != 'media' OR json_extract(media, '$[0].type') != 'sticker') LIMIT 1`,
+      [chatId],
+    )
+    return row !== undefined
   }
 
   /** 当前草稿；空草稿视为没有 */
@@ -705,15 +720,31 @@ export class Store {
     return this.db.selectValues('SELECT chat_id FROM drafts WHERE dirty = 1').map(String)
   }
 
-  /** 乐观地前移已读位置（不超过最新一条）；返回是否前移 */
+  /** 乐观地前移已读位置（不超过最新一条），并记下还没报给服务端；返回是否前移 */
   advanceRead(chatId: string, seq: number): boolean {
     const changed = this.db.selectValue(
       'UPDATE dialogs SET last_read_seq = min(?1, top_seq) WHERE chat_id = ?2 AND last_read_seq < min(?1, top_seq) RETURNING 1',
       [seq, chatId],
     )
     if (changed === undefined) return false
+    this.db.exec({
+      sql: 'INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = max(value, excluded.value)',
+      bind: [READ_KEY + chatId, seq],
+    })
     this.touch(topics.dialogs, topics.dialog(chatId))
     return true
+  }
+
+  /** 还没报给服务端的已读位置：同步 Worker 重启后据此补报 */
+  pendingReads(): { chat_id: string; seq: number }[] {
+    return this.db
+      .selectObjects('SELECT key, value FROM kv WHERE key GLOB ?', [`${READ_KEY}*`])
+      .map((r) => ({ chat_id: (r.key as string).slice(READ_KEY.length), seq: Number(r.value) }))
+  }
+
+  /** seq 已经报到（或不必再报）；期间又读到更后面的留着 */
+  ackRead(chatId: string, seq: number) {
+    this.db.exec({ sql: 'DELETE FROM kv WHERE key = ? AND value <= ?', bind: [READ_KEY + chatId, seq] })
   }
 
   dialogStatus(chatId: string): Dialog['status'] | null {
@@ -740,13 +771,15 @@ export class Store {
     return row ? { pts: Number(row.pts), min_seq: Number(row.min_seq) } : null
   }
 
+  /** 没有变化时不写，也不通知 UI */
   setChatState(chatId: string, state: ChatState) {
     this.db.exec({
       sql: `INSERT INTO chats (chat_id, pts, min_seq) VALUES (?, ?, ?)
-            ON CONFLICT (chat_id) DO UPDATE SET pts = excluded.pts, min_seq = excluded.min_seq`,
+            ON CONFLICT (chat_id) DO UPDATE SET pts = excluded.pts, min_seq = excluded.min_seq
+            WHERE pts != excluded.pts OR min_seq != excluded.min_seq`,
       bind: [chatId, state.pts, state.min_seq],
     })
-    this.touch(topics.chat(chatId))
+    if (this.db.changes() > 0) this.touch(topics.chat(chatId))
   }
 
   // ---------- 消息 ----------
@@ -1001,6 +1034,28 @@ export class Store {
   dropMessages(chatId: string) {
     this.db.exec({ sql: 'DELETE FROM messages WHERE chat_id = ?', bind: [chatId] })
     this.touch(topics.chat(chatId))
+  }
+
+  /** 窗口里回复了、本地却没有的消息，新的在前 */
+  missingReplies(chatId: string, limit: number): number[] {
+    return this.db
+      .selectValues(
+        `SELECT m.reply_to FROM messages m JOIN chats c ON c.chat_id = m.chat_id
+         WHERE m.chat_id = ? AND m.seq >= c.min_seq AND m.reply_to IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.chat_id = m.chat_id AND r.seq = m.reply_to)
+         GROUP BY m.reply_to ORDER BY max(m.seq) DESC LIMIT ?`,
+        [chatId, limit],
+      )
+      .map(Number)
+  }
+
+  /** 窗口里最早一条的时间；窗口为空时为 null */
+  windowStart(chatId: string): number | null {
+    const date = this.db.selectValue(
+      'SELECT m.date FROM messages m JOIN chats c ON c.chat_id = m.chat_id WHERE m.chat_id = ? AND m.seq >= c.min_seq ORDER BY m.seq LIMIT 1',
+      [chatId],
+    )
+    return date === undefined ? null : Number(date)
   }
 
   /** 本地没有的消息 seq */

@@ -54,7 +54,8 @@ export function messageSearch(terms: string[], { chatId, limit }: { chatId?: str
     params.push(likePattern(t))
   }
   if (chatId !== undefined) {
-    where.push('s.chat_id = ?')
+    // 有 FTS 条件时从命中结果出发（+ 让这个条件不走索引）：否则 SQLite 遍历整个会话，再逐条到命中列表里找，几千条就要好几秒
+    where.push(long.length > 0 ? '+s.chat_id = ?' : 's.chat_id = ?')
     params.push(chatId)
   }
   params.push(limit)

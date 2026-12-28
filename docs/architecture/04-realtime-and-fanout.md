@@ -60,7 +60,7 @@ Workers Free 对**每次调用**（包括 DO 的每次请求、RPC、Alarm）有
 | 私聊 | `UserDO.dialogs.last_read_seq`（多设备同步） | `ChatDO.members.last_read_seq`；前移时扇出给对方（`peer_read` 事件，不占 `chat_pts`），更新对方的 `dialogs.peer_read_seq`。拉黑者的已读照常记录但不扇出，解除后下一次已读带上最新位置 |
 | 群组 | 同上                                         | **暂不展示**：`messages.read` 只写自己的对话行，不请求 `ChatDO`                                                                                                                       |
 
-客户端对 `messages.read` 节流（每会话每 2 秒最多一次，取窗口内最大的 `seq`）。
+客户端对 `messages.read` 节流（每会话每 2 秒最多一次，取窗口内最大的 `seq`）。没报到的位置记在本地库里，重连或同步 Worker 重启后补报；服务端暂时出错时 15 秒后再报。
 
 - **何时算已读**：消息进入视口且所在窗口可见（`document.visibilityState`；画中画小窗里的 iframe 有自己的 `document`）。客户端先乐观地前移本地的 `last_read_seq`，再节流上报；本地对话行合并服务端数据时对两个已读位置取 `max`，避免尚未确认的已读被旧行拉回。
 - **未读数** = `top_seq − last_read_seq`，服务消息计入。打开会话时定位到第一条未读，并显示"未读消息"分隔线，分隔线在本次打开期间不动。贴底阅读（页面在前台、停在最新一条处）时新来的消息不标分隔线，对话列表的徽标与角标也不计这个会话；离开底部或切到后台后来的消息照常标出。
