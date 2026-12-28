@@ -3,7 +3,7 @@
   "type": "module",
   "scripts": {
     "cf-typegen": "cd .. && wrangler types --env-file .dev.vars.example --strict-vars=false server/worker-configuration.d.ts",
-    "test": "vitest run",
+    "test": "bun --bun vitest run",
     "typecheck": "bun check",
     "gen-auth-schema": "bun scripts/gen-auth-schema.ts"
   },
