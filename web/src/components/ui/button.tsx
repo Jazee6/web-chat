@@ -15,6 +15,9 @@ const buttonVariants = cva(
         'ghost-destructive': 'text-destructive hover:bg-destructive/10 dark:hover:bg-destructive/20',
         destructive:
           'bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40',
+        // 挂断、拒接：通话界面里最醒目的一个
+        'destructive-solid':
+          'bg-[color-mix(in_oklch,var(--destructive),black_12%)] text-white hover:bg-[color-mix(in_oklch,var(--destructive),black_22%)] motion-safe:active:scale-95',
         link: 'text-primary underline-offset-4 hover:underline',
         // 浮在内容上方（如消息区的回到底部）：不透明背景加描边，压在气泡上也看得清
         floating: 'border-border bg-background hover:bg-muted hover:text-foreground',
@@ -38,6 +41,8 @@ const buttonVariants = cva(
         'icon-sm': 'size-8',
         'icon-lg': 'size-10',
         'icon-xl': "size-12 [&_svg:not([class*='size-'])]:size-5",
+        // 来电的接听与拒接
+        'icon-2xl': "size-16 rounded-full [&_svg:not([class*='size-'])]:size-7",
         /** 包着图片的方格，填满网格的一格，例如贴纸面板里的一张 */
         tile: 'aspect-square h-auto w-full rounded-xl',
       },

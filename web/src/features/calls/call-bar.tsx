@@ -11,13 +11,7 @@ export function CallSlot({ view, compact }: { view: CallView; compact: boolean }
   const status = useCallStatus(view)
   return (
     <div ref={barMotion} className="flex min-w-9 flex-1 justify-center">
-      <Button
-        data-call-bar=""
-        variant="secondary"
-        size="sm"
-        className="min-w-0 max-w-80"
-        onClick={() => morphCall(() => setMinimized(false))}
-      >
+      <Button data-call-bar="" variant="glass" className="min-w-0 max-w-80" onClick={() => morphCall(() => setMinimized(false))}>
         <PhoneIcon data-icon="inline-start" />
         {!compact && <span className="truncate">{person?.name ?? ''}</span>}
         <span className="tabular-nums">{status}</span>

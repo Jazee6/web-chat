@@ -3,7 +3,6 @@
 import { ChevronUpIcon, MicIcon, MicOffIcon, SwitchCameraIcon, VideoIcon, VideoOffIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { ButtonGroup } from '@/components/ui/button-group'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -36,18 +35,18 @@ export function MicControl({ on, disabled, onToggle }: { on: boolean; disabled?:
   const speakers = speakerSupported && list.devices.speaker.length > 1
   const toggle = (
     <Tip label={on ? 'Mute' : 'Unmute'}>
-      <Toggle variant="outline" size="lg" pressed={!on} disabled={disabled} onPressedChange={onToggle}>
+      <Toggle variant="call" size="icon-xl" pressed={!on} disabled={disabled} onPressedChange={onToggle}>
         {on ? <MicIcon /> : <MicOffIcon />}
       </Toggle>
     </Tip>
   )
   if (!list.access.mic && !speakers && !aiNoiseSupported) return toggle
   return (
-    <ButtonGroup>
+    <div className="flex items-center gap-0.5">
       {toggle}
       <DropdownMenu>
         <Tip label="Audio settings">
-          <DropdownMenuTrigger render={<Button variant="outline" size="icon-lg" />}>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" />}>
             <ChevronUpIcon />
           </DropdownMenuTrigger>
         </Tip>
@@ -69,7 +68,7 @@ export function MicControl({ on, disabled, onToggle }: { on: boolean; disabled?:
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-    </ButtonGroup>
+    </div>
   )
 }
 
@@ -89,14 +88,14 @@ export function CameraControl({
   const isMobile = useIsMobile()
   const toggle = (
     <Tip label={on ? 'Turn off camera' : 'Turn on camera'}>
-      <Toggle variant="outline" size="lg" pressed={on} disabled={disabled} onPressedChange={onToggle}>
+      <Toggle variant="call" size="icon-xl" pressed={on} disabled={disabled} onPressedChange={onToggle}>
         {on ? <VideoIcon /> : <VideoOffIcon />}
       </Toggle>
     </Tip>
   )
   const flip = isMobile && on && list.devices.camera.length > 1 && (
     <Tip label="Switch camera">
-      <Button variant="outline" size="icon-lg" onClick={onFlip}>
+      <Button variant="ghost" size="icon-xl" onClick={onFlip}>
         <SwitchCameraIcon />
       </Button>
     </Tip>
@@ -112,11 +111,11 @@ export function CameraControl({
   }
   return (
     <>
-      <ButtonGroup>
+      <div className="flex items-center gap-0.5">
         {toggle}
         <DropdownMenu>
           <Tip label="Camera settings">
-            <DropdownMenuTrigger render={<Button variant="outline" size="icon-lg" />}>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" />}>
               <ChevronUpIcon />
             </DropdownMenuTrigger>
           </Tip>
@@ -124,7 +123,7 @@ export function CameraControl({
             <DeviceGroup kind="camera" title="Camera" list={list} />
           </DropdownMenuContent>
         </DropdownMenu>
-      </ButtonGroup>
+      </div>
       {flip}
     </>
   )

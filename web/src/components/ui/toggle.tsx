@@ -9,10 +9,13 @@ const toggleVariants = cva(
       variant: {
         default: 'bg-transparent',
         outline: 'border border-input bg-transparent hover:bg-muted',
+        // 通话控制条里的圆钮：按下时反色
+        call: 'bg-foreground/10 hover:bg-foreground/20 aria-pressed:bg-foreground aria-pressed:text-background aria-pressed:hover:bg-foreground/85',
       },
       size: {
         default: 'h-9 min-w-9 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5',
         sm: 'h-8 min-w-8 px-3 has-data-[icon=inline-end]:pr-2 has-data-[icon=inline-start]:pl-2',
+        'icon-xl': "size-12 p-0 [&_svg:not([class*='size-'])]:size-5",
         lg: 'h-10 min-w-10 px-4 has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3',
       },
     },

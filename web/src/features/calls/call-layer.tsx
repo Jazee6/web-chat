@@ -1,9 +1,8 @@
-import { Suspense, lazy, useRef } from 'react'
-import { ChevronDownIcon, MicOffIcon, MonitorUpIcon, PhoneIcon, PhoneOffIcon, PictureInPicture2Icon } from 'lucide-react'
+import { Suspense, lazy, useRef, type ReactNode } from 'react'
+import { ChevronDownIcon, MicOffIcon, PhoneIcon, PhoneOffIcon, PictureInPicture2Icon } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Toggle } from '@/components/ui/toggle'
 import { UserAvatar } from '@/components/user-avatar'
 import { isMirrored } from '@/features/av/devices'
 import { cn } from '@/lib/utils'
@@ -23,7 +22,9 @@ import {
 import { useGroupCall } from './group-session'
 import { CameraControl, MicControl } from './device-controls'
 import { morphCall, screenMotion } from './morph'
+import { Backdrop, Chrome, ControlBar, FloatingWindow, HangUpButton, ScreenToggle } from './stage'
 import { StreamAudio, StreamVideo, Tip } from './streams'
+import { useAutoHide } from './use-auto-hide'
 
 const GroupCallLayer = lazy(() => import('./group-call-screen').then((m) => ({ default: m.GroupCallLayer })))
 
@@ -65,92 +66,102 @@ function CallScreen({ view }: { view: CallView }) {
       </Badge>
     ) : null
 
+  const autoHide = useAutoHide(main !== null && !view.minimized)
+
   return (
     <div
       ref={view.minimized ? undefined : screenMotion}
       data-call-screen={view.minimized ? undefined : ''}
-      className={cn('dark fixed inset-0 z-50 flex flex-col bg-background text-foreground', view.minimized && 'hidden')}
+      className={cn(
+        'dark fixed inset-0 z-50 bg-background bg-linear-to-b from-muted to-background text-foreground',
+        view.minimized && 'hidden',
+      )}
     >
-      <div className="relative flex min-h-0 flex-1 items-center justify-center">
+      <Backdrop image={person?.image ?? null} />
+      <div className="absolute inset-0 flex flex-col" {...autoHide.props}>
         {main ? (
-          <StreamVideo ref={mainVideo} stream={main} className="size-full object-contain" />
+          <>
+            <StreamVideo ref={mainVideo} stream={main} className="absolute inset-0 size-full bg-transparent object-contain" />
+            <Chrome
+              hidden={autoHide.hidden}
+              className="absolute inset-x-0 top-0 flex flex-col items-center gap-0.5 bg-linear-to-b from-black/60 to-transparent px-16 pt-3 pb-8 text-center"
+            >
+              <span className="max-w-full truncate font-medium">{name}</span>
+              <span className="text-sm text-muted-foreground tabular-nums">{status}</span>
+              {peerMuted}
+            </Chrome>
+          </>
         ) : (
-          <div className="flex flex-col items-center gap-3 px-4 text-center">
-            <UserAvatar name={name} image={person?.image ?? null} size="xl" />
-            <span className="text-xl font-medium">{name}</span>
-            <span className="text-sm text-muted-foreground tabular-nums">{status}</span>
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 px-4 pb-24 text-center">
+            <UserAvatar name={name} image={person?.image ?? null} size="2xl" />
+            <div className="flex max-w-full flex-col items-center gap-1">
+              <span className="max-w-full truncate text-3xl font-semibold tracking-tight">{name}</span>
+              <span className="text-base text-muted-foreground tabular-nums">{status}</span>
+            </div>
             {peerMuted}
           </div>
         )}
-        {main && (
-          <div className="app-blur absolute inset-x-0 top-0 flex flex-col items-center px-4 py-3">
-            <span className="font-medium">{name}</span>
-            <span className="text-sm text-muted-foreground tabular-nums">{status}</span>
-            {peerMuted}
-          </div>
+        {(corner || view.camera) && (
+          <FloatingWindow>
+            {corner && <StreamVideo stream={corner} className="w-full" />}
+            {view.camera && <StreamVideo stream={view.camera} muted className={cn('w-full', isMirrored(view.camera) && '-scale-x-100')} />}
+          </FloatingWindow>
         )}
-        <div className="absolute right-3 bottom-3 flex flex-col items-end gap-2">
-          {corner && <StreamVideo stream={corner} className="w-32 rounded-xl" />}
-          {view.camera && (
-            <StreamVideo stream={view.camera} muted className={cn('w-32 rounded-xl', isMirrored(view.camera) && '-scale-x-100')} />
-          )}
-        </div>
-        <div className="absolute top-3 left-3 flex gap-1">
+        <Chrome hidden={autoHide.hidden} className="absolute top-3 left-3 flex gap-2">
           {live && (
             <Tip label="Minimize">
-              <Button variant="floating" size="icon" onClick={() => morphCall(() => setMinimized(true))}>
+              <Button variant="glass" size="icon-lg" onClick={() => morphCall(() => setMinimized(true))}>
                 <ChevronDownIcon />
               </Button>
             </Tip>
           )}
           {main && document.pictureInPictureEnabled && (
             <Tip label="Picture-in-picture">
-              <Button variant="floating" size="icon" onClick={() => void mainVideo.current?.requestPictureInPicture().catch(() => {})}>
+              <Button variant="glass" size="icon-lg" onClick={() => void mainVideo.current?.requestPictureInPicture().catch(() => {})}>
                 <PictureInPicture2Icon />
               </Button>
             </Tip>
           )}
-        </div>
+        </Chrome>
+        <Chrome
+          hidden={autoHide.hidden}
+          className="absolute inset-x-0 bottom-0 flex justify-center px-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+        >
+          {view.phase === 'incoming' ? (
+            <div className="flex w-full max-w-72 justify-between pb-6">
+              <AnswerButton label="Decline">
+                <Button variant="destructive-solid" size="icon-2xl" aria-label="Decline" onClick={() => void hangUp()}>
+                  <PhoneOffIcon />
+                </Button>
+              </AnswerButton>
+              <AnswerButton label="Accept">
+                <Button size="icon-2xl" aria-label="Accept" onClick={() => void acceptCall(person?.contact !== true)}>
+                  <PhoneIcon />
+                </Button>
+              </AnswerButton>
+            </div>
+          ) : view.phase === 'ended' ? null : (
+            <ControlBar>
+              <MicControl on={view.mic} onToggle={toggleMic} />
+              <CameraControl on={view.camera !== null} disabled={!live} onToggle={() => void toggleCamera()} onFlip={flipCamera} />
+              {screenShareSupported && <ScreenToggle on={view.screen !== null} disabled={!live} onToggle={() => void toggleScreen()} />}
+              <HangUpButton label="End call" onClick={() => void hangUp()} />
+            </ControlBar>
+          )}
+        </Chrome>
       </div>
-      <div className="flex items-center justify-center gap-3 p-6">
-        {view.phase === 'incoming' ? (
-          <>
-            <Tip label="Decline">
-              <Button variant="destructive" size="icon-lg" onClick={() => void hangUp()}>
-                <PhoneOffIcon />
-              </Button>
-            </Tip>
-            <Tip label="Accept">
-              <Button size="icon-lg" onClick={() => void acceptCall(person?.contact !== true)}>
-                <PhoneIcon />
-              </Button>
-            </Tip>
-          </>
-        ) : view.phase === 'ended' ? null : (
-          <>
-            <MicControl on={view.mic} onToggle={toggleMic} />
-            <CameraControl on={view.camera !== null} disabled={!live} onToggle={() => void toggleCamera()} onFlip={flipCamera} />
-            {screenShareSupported && (
-              <Tip label={view.screen ? 'Stop sharing' : 'Share screen'}>
-                <Toggle
-                  variant="outline"
-                  size="lg"
-                  pressed={view.screen !== null}
-                  disabled={!live}
-                  onPressedChange={() => void toggleScreen()}
-                >
-                  <MonitorUpIcon />
-                </Toggle>
-              </Tip>
-            )}
-            <Tip label="End call">
-              <Button variant="destructive" size="icon-lg" onClick={() => void hangUp()}>
-                <PhoneOffIcon />
-              </Button>
-            </Tip>
-          </>
-        )}
-      </div>
+    </div>
+  )
+}
+
+/** 来电的大圆钮，下面写着是什么 */
+function AnswerButton({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2">
+      {children}
+      <span aria-hidden className="text-sm">
+        {label}
+      </span>
     </div>
   )
 }

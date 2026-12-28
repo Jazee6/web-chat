@@ -19,13 +19,7 @@ export function GroupCallSlot({ view, compact }: { view: GroupView; compact: boo
   const now = useNow(true)
   return (
     <div ref={barMotion} className="flex min-w-9 flex-1 justify-center">
-      <Button
-        data-call-bar=""
-        variant="secondary"
-        size="sm"
-        className="min-w-0 max-w-80"
-        onClick={() => morphCall(() => setGroupMinimized(false))}
-      >
+      <Button data-call-bar="" variant="glass" className="min-w-0 max-w-80" onClick={() => morphCall(() => setGroupMinimized(false))}>
         <UsersIcon data-icon="inline-start" />
         {!compact && <span className="truncate">{dialog?.title ?? ''}</span>}
         <span className="tabular-nums">{groupCallDuration(view, now)}</span>
