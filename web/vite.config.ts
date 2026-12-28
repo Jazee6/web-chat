@@ -42,7 +42,7 @@ function swBuild(): Plugin {
         next()
       })
     },
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       const sw = Object.values(bundle).find((f) => f.type === 'chunk' && f.fileName === 'sw.js')
       if (!sw || sw.type !== 'chunk') return
       // 预缓存 assets/ 下的全部文件（懒加载的页面与弹窗也要离线可用），只跳过用到时再取的重型可选资源：
@@ -62,9 +62,12 @@ function swBuild(): Plugin {
         )
         .sort()
         .map((name) => `/${name}`)
+      // 首屏之前执行的主题脚本在 public/ 里，不经过打包，单独加上；它没有哈希，内容要算进版本号
+      files.push('/theme.js')
       // 资源名带哈希，index.html 与全部产物的变化都要换版本，保证运行时缓存也随构建切换失效
       const hash = createHash('sha256').update(Object.keys(bundle).sort().join('\n'))
       if (index?.type === 'asset') hash.update(index.source)
+      hash.update(await readFile(join(import.meta.dirname, 'public/theme.js')))
       const version = hash.digest('hex').slice(0, 12)
       if (!sw.code.includes('__SW_BUILD__')) this.error('sw.js 没有引用 __SW_BUILD__')
       sw.code = `const __SW_BUILD__ = ${JSON.stringify({ version, files })};\n${sw.code}`

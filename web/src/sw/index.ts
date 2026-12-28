@@ -71,7 +71,7 @@ self.addEventListener('fetch', (e) => {
     return
   }
   if (req.mode === 'navigate') e.respondWith(navigate(e))
-  else if (url.pathname.startsWith('/assets/')) e.respondWith(fromCache(e))
+  else if (url.pathname.startsWith('/assets/') || build.files.includes(url.pathname)) e.respondWith(fromCache(e))
 })
 
 /** 导航请求优先用预加载的响应，没有预加载（SW 还没激活、预加载未启用）才自己请求 */

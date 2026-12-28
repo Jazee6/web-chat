@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react'
-import { ArrowLeftIcon, BellIcon, ChevronRightIcon, HardDriveIcon, HeadphonesIcon, LockIcon, MonitorSmartphoneIcon } from 'lucide-react'
+import {
+  ArrowLeftIcon,
+  BellIcon,
+  ChevronRightIcon,
+  HardDriveIcon,
+  HeadphonesIcon,
+  LockIcon,
+  MonitorSmartphoneIcon,
+  SunMoonIcon,
+} from 'lucide-react'
 import { DEFAULT_SETTINGS, type LastSeenPrivacy } from 'shared/protocol'
 
 import type { DialogFooterComponent } from '@/components/responsive-dialog'
@@ -29,6 +38,7 @@ import { useIsMobile } from '@/hooks/use-mobile'
 import { topics } from '@/sync/bridge'
 import { call } from '@/sync/client'
 import { useLiveQuery } from '@/sync/live-query'
+import { AppearanceSettings } from './appearance-settings'
 import { AvSettings } from './av-settings'
 import { DevicesSettings } from './devices-settings'
 import { NotificationsSettings } from './notifications-settings'
@@ -39,6 +49,7 @@ import { FieldSkeleton } from './field-skeleton'
 const SECTIONS = [
   { id: 'privacy', name: 'Privacy', icon: <LockIcon /> },
   { id: 'notifications', name: 'Notifications', icon: <BellIcon /> },
+  { id: 'appearance', name: 'Appearance', icon: <SunMoonIcon /> },
   { id: 'av', name: 'Audio & Video', icon: <HeadphonesIcon /> },
   { id: 'devices', name: 'Devices', icon: <MonitorSmartphoneIcon /> },
   { id: 'storage', name: 'Storage', icon: <HardDriveIcon /> },
@@ -51,6 +62,8 @@ function SectionContent({ section, Footer }: { section: Section; Footer: DialogF
       return <PrivacySettings />
     case 'notifications':
       return <NotificationsSettings />
+    case 'appearance':
+      return <AppearanceSettings />
     case 'av':
       return <AvSettings />
     case 'devices':

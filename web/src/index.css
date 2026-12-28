@@ -2,7 +2,20 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
-@custom-variant dark (&:is(.dark *));
+/*
+ * 深色：根元素的类是 dark，或者是 system 且系统为深色（lib/theme.ts 按本机选的主题写这个类，介绍页没有脚本，固定为 system）。
+ * 放在页面中间的 .dark 让那一块始终为深色，例如通话界面
+ */
+@custom-variant dark {
+  &:is(.dark, .dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:is(.system, .system *) {
+      @slot;
+    }
+  }
+}
 
 @theme {
   --animate-progress-indeterminate: progress-indeterminate 1.4s ease-in-out infinite;
@@ -66,6 +79,9 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
+  --color-bubble-foreground: var(--bubble-foreground);
+  --color-bubble: var(--bubble);
+  --color-overlay: var(--overlay);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -109,41 +125,72 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* 别人发的气泡：比 muted 深一档，在白底上分得开 */
+  --bubble: oklch(0.93 0 0);
+  --bubble-foreground: oklch(0.145 0 0);
+  /* 弹层后面的遮罩 */
+  --overlay: oklch(0 0 0 / 25%);
+  /* 玻璃材质（glass）：底色、描边、上沿的高光、投影 */
+  --glass: oklch(1 0 0 / 70%);
+  --glass-edge: oklch(0 0 0 / 8%);
+  --glass-highlight: oklch(1 0 0 / 90%);
+  --glass-shadow: oklch(0 0 0 / 12%);
 }
 
+:root,
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --success: oklch(0.723 0.219 149.579);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  @variant dark {
+    --background: oklch(0.145 0 0);
+    --foreground: oklch(0.985 0 0);
+    --card: oklch(0.205 0 0);
+    --card-foreground: oklch(0.985 0 0);
+    --popover: oklch(0.205 0 0);
+    --popover-foreground: oklch(0.985 0 0);
+    --primary: oklch(0.922 0 0);
+    --primary-foreground: oklch(0.205 0 0);
+    --secondary: oklch(0.269 0 0);
+    --secondary-foreground: oklch(0.985 0 0);
+    --muted: oklch(0.269 0 0);
+    --muted-foreground: oklch(0.708 0 0);
+    --accent: oklch(0.269 0 0);
+    --accent-foreground: oklch(0.985 0 0);
+    --destructive: oklch(0.704 0.191 22.216);
+    --success: oklch(0.723 0.219 149.579);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.556 0 0);
+    --chart-1: oklch(0.87 0 0);
+    --chart-2: oklch(0.556 0 0);
+    --chart-3: oklch(0.439 0 0);
+    --chart-4: oklch(0.371 0 0);
+    --chart-5: oklch(0.269 0 0);
+    --sidebar: oklch(0.205 0 0);
+    --sidebar-foreground: oklch(0.985 0 0);
+    --sidebar-primary: oklch(0.488 0.243 264.376);
+    --sidebar-primary-foreground: oklch(0.985 0 0);
+    --sidebar-accent: oklch(0.269 0 0);
+    --sidebar-accent-foreground: oklch(0.985 0 0);
+    --sidebar-border: oklch(1 0 0 / 10%);
+    --sidebar-ring: oklch(0.556 0 0);
+    --bubble: oklch(0.269 0 0);
+    --bubble-foreground: oklch(0.985 0 0);
+    --overlay: oklch(0 0 0 / 60%);
+    --glass: oklch(0.25 0 0 / 65%);
+    --glass-edge: oklch(1 0 0 / 12%);
+    --glass-highlight: oklch(1 0 0 / 16%);
+    --glass-shadow: oklch(0 0 0 / 40%);
+  }
+}
+
+/* 滚动条、表单控件等浏览器自己画的部分 */
+.system {
+  color-scheme: light dark;
+}
+.light {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
 }
 
 @layer base {
@@ -163,6 +210,26 @@
     linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px);
   background-size: 3.5rem 3.5rem;
   mask-image: radial-gradient(ellipse at top, black, transparent 70%);
+}
+/*
+ * 玻璃材质：浮在内容上的按钮、胶囊与菜单。只有模糊、饱和度与细高光边，不做折射（Safari 不支持）。
+ * 阴影写进 Tailwind 的变量，与聚焦环叠加而不是互相覆盖
+ */
+@utility glass {
+  --tw-shadow: inset 0 0 0 0.5px var(--glass-edge), inset 0 1px 0 0 var(--glass-highlight), 0 4px 20px -4px var(--glass-shadow);
+  background-color: var(--glass);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  /* 不支持背景模糊，或系统设置了降低透明度：退回不透明的底色 */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background-color: var(--popover);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background-color: var(--popover);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }
 @layer utilities {
   .app-blur {

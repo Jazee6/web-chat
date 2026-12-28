@@ -69,7 +69,7 @@ function CallScreen({ view }: { view: CallView }) {
     <div
       ref={view.minimized ? undefined : screenMotion}
       data-call-screen={view.minimized ? undefined : ''}
-      className={cn('fixed inset-0 z-50 flex flex-col bg-background', view.minimized && 'hidden')}
+      className={cn('dark fixed inset-0 z-50 flex flex-col bg-background text-foreground', view.minimized && 'hidden')}
     >
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {main ? (

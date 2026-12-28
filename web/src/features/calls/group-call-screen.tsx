@@ -92,7 +92,7 @@ function GroupCallScreen({ view }: { view: GroupView }) {
     <div
       ref={view.minimized ? undefined : screenMotion}
       data-call-screen={view.minimized ? undefined : ''}
-      className={cn('fixed inset-0 z-50 flex flex-col bg-background', view.minimized && 'hidden')}
+      className={cn('dark fixed inset-0 z-50 flex flex-col bg-background text-foreground', view.minimized && 'hidden')}
     >
       <div className="flex h-14 shrink-0 items-center gap-2 px-3">
         <Tip label="Minimize">
