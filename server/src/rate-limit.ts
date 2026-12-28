@@ -37,5 +37,15 @@ export class RateLimiter {
   }
 }
 
+/** 每个桶的容量与每秒恢复的令牌数 */
+export type Limit = { capacity: number; refill: number }
+
+/** 写消息（含编辑、回应、置顶）：离线攒下的能一口气发出，之后限到人手发得出的速度，免得一个人写满全站的免费额度 */
+export const WRITE_LIMIT: Limit = { capacity: 60, refill: 2 }
+/** 每次都要写所有成员的低频操作（群资料与成员、发起或加入通话）：容量够群主一口气移除 19 人 */
+export const RARE_LIMIT: Limit = { capacity: 20, refill: 10 / 60 }
+/** 按邮箱找人、凭链接入群：防枚举 */
+export const LOOKUP_LIMIT: Limit = { capacity: 20, refill: 1 }
+
 /** Worker isolate 级限流器：零 DO 请求、零写入，用于 /api/media/upload 与 /api/link-preview */
 export const isolateLimiter = new RateLimiter(4000)

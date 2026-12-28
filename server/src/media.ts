@@ -83,7 +83,14 @@ export function ownsKey(key: string, prefix: string, userId: string, dir: 'p' | 
 
 /** R2 的 S3 接口：预签名 PUT 与 CopyObject 共用 */
 function s3(env: Env) {
-  return new AwsClient({ accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, service: 's3', region: 'auto' })
+  return new AwsClient({
+    accessKeyId: env.R2_ACCESS_KEY_ID,
+    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    service: 's3',
+    region: 'auto',
+    // 默认重试 10 次：一个相册同时复制 20 个对象，R2 出错时会用完一次调用的 50 个外部子请求
+    retries: 1,
+  })
 }
 
 // 键只含 URL 安全的字符（见 newKey），不必再编码

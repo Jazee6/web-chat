@@ -1,6 +1,7 @@
 import { SELF } from 'cloudflare:test'
 import { CALL_GRACE_MS, newGroupChatId, newSecretChatId, privateChatId, randomToken, type Message, type Update } from 'shared/protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { WRITE_LIMIT } from '../src/rate-limit'
 import { STUN_ONLY, fetchIceServers } from '../src/calls'
 import { deleteR2Keys } from '../src/media'
 import { isPushService, pickPush } from '../src/push/notify'
@@ -322,7 +323,7 @@ describe('限流与重放、旧通话状态、并发通话标记', () => {
     // 用光这个 ChatDO 里 a 的写入桶
     await inChat(chatId, (o) => {
       const { limiter } = o as unknown as Limited
-      while (limiter.take(`write:${a.id}`, 60, 20)) {}
+      while (limiter.take(`write:${a.id}`, WRITE_LIMIT.capacity, WRITE_LIMIT.refill)) {}
     })
     const replay = await ca.call('messages.send', { chat_id: chatId, random_id: rid, text: 'hi' })
     expect(replay).toEqual(sent)

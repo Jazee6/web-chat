@@ -81,7 +81,7 @@ import {
   type Wrote,
 } from './chat-helpers'
 import { deleteR2Keys, previewKeys } from './media'
-import { RateLimiter } from './rate-limit'
+import { RateLimiter, WRITE_LIMIT, type Limit } from './rate-limit'
 import { err, ok, pool, type Result } from './result'
 import { Sfu, SfuError, unpackSdp } from './sfu'
 import { Sql, hasSchema, migrate } from './sql'
@@ -177,8 +177,10 @@ export class ChatDO extends DurableObject<Env> {
         .all<MemberRow>('SELECT user_id, role, joined_at, left_seq, last_read_seq FROM members')
         .map(({ user_id, ...m }) => [user_id, m]),
     )
-    // 序号不落计数器行，唤醒时由 max() 恢复
-    const tops = this.sql.one<{ seq: number | null; pts: number | null }>('SELECT max(seq) AS seq, max(pts) AS pts FROM messages')
+    // 序号不落计数器行，唤醒时由 max() 恢复。两个 max() 分开写才走索引，合在一条里会扫描整张表
+    const tops = this.sql.one<{ seq: number | null; pts: number | null }>(
+      'SELECT (SELECT max(seq) FROM messages) AS seq, (SELECT max(pts) FROM messages) AS pts',
+    )
     this.topSeq = tops?.seq ?? 0
     this.chatPts = tops?.pts ?? 0
     this.loadRecent()
@@ -191,7 +193,7 @@ export class ChatDO extends DurableObject<Env> {
     this.schemaReady = true
   }
 
-  private allow(userId: string, bucket = 'write', capacity = 60, refill = 20): boolean {
+  private allow(userId: string, bucket = 'write', { capacity, refill }: Limit = WRITE_LIMIT): boolean {
     return this.limiter.take(`${bucket}:${userId}`, capacity, refill)
   }
 
@@ -804,12 +806,14 @@ export class ChatDO extends DurableObject<Env> {
     return ok({ message, chat: this.snapshot })
   }
 
-  async editTitle(_chatId: string, actorId: string, randomId: number, title: string): Promise<Result<Wrote>> {
+  /** 群主改名；和现在的一样时不写入，返回 null */
+  async editTitle(_chatId: string, actorId: string, randomId: number, title: string): Promise<Result<Wrote | null>> {
     if (this.kind !== 'group') return err(this.initialized ? 'bad_request' : 'not_found')
     if (!this.isMember(actorId)) return err('forbidden')
     const dup = this.dedup(actorId, randomId)
     if (dup) return dup
     if (this.members.get(actorId)!.role !== 'owner') return err('forbidden')
+    if (title === this.title) return ok(null)
 
     this.putInfo({ title })
     this.title = title
@@ -1833,7 +1837,7 @@ export class ChatDO extends DurableObject<Env> {
 
   /** 输入中（打字或录音）：只转给正在查看的其他成员，不写库，也不等待送达 */
   async typing(chatId: string, userId: string, action: TypingAction): Promise<Result<null>> {
-    if (!this.allow(userId, 'typing', 15, 3)) return err('rate_limited')
+    if (!this.allow(userId, 'typing', { capacity: 15, refill: 3 })) return err('rate_limited')
     if (!this.canView(chatId, userId)) return err('forbidden')
     if (this.blockers.size > 0) return ok(null)
     const now = Date.now()

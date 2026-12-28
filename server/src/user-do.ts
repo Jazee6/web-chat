@@ -58,7 +58,7 @@ import { STICKER_NAMES, copyMedia, copyObject, copyPreview, deleteR2Keys, mediaK
 import { fetchPushContext, pushTo, ringRecord, unreadTotal, type SendPush } from './push/deliver'
 import { isPushService, mentionedUsers, pickPush, renderNotification } from './push/notify'
 import { Vapid, pushTopic, sendWebPush } from './push/webpush'
-import { RateLimiter } from './rate-limit'
+import { LOOKUP_LIMIT, RARE_LIMIT, RateLimiter, WRITE_LIMIT, type Limit } from './rate-limit'
 import { err, ok, pool, type Result } from './result'
 import { Sql, migrate } from './sql'
 import {
@@ -99,14 +99,69 @@ import {
 
 export { DEVICE_HEADER, LOCATION_HEADER, USER_HEADER, type DeviceLocation }
 
+type Bucket = 'send' | 'group' | 'call' | 'lookup' | 'other'
+
+const BUCKET_LIMITS: Record<Bucket, Limit> = {
+  send: WRITE_LIMIT,
+  group: RARE_LIMIT,
+  call: RARE_LIMIT,
+  lookup: LOOKUP_LIMIT,
+  other: WRITE_LIMIT,
+}
+
+/** 每个方法进哪个限流桶；free 为只读的，以及由客户端节流、或通话进行中不能拦的 */
+const METHOD_BUCKETS: Partial<Record<Method, Bucket | 'free'>> = {
+  'messages.send': 'send',
+  'messages.sendMedia': 'send',
+  'messages.sendSticker': 'send',
+  'messages.forward': 'send',
+  'secrets.send': 'send',
+  'chats.editTitle': 'group',
+  'chats.addMembers': 'group',
+  'chats.removeMember': 'group',
+  'chats.leave': 'group',
+  'chats.resetInvite': 'group',
+  'calls.start': 'call',
+  'group_calls.join': 'call',
+  'users.resolve': 'lookup',
+  'chats.checkInvite': 'lookup',
+  'chats.join': 'lookup',
+  'users.get': 'free',
+  'messages.history': 'free',
+  'messages.get': 'free',
+  'messages.read': 'free',
+  'presence.update': 'free',
+  'presence.typing': 'free',
+  'sync.user': 'free',
+  'sync.chat': 'free',
+  'chats.get': 'free',
+  'chats.getInvite': 'free',
+  'devices.list': 'free',
+  'push.set': 'free',
+  'calls.accept': 'free',
+  'calls.end': 'free',
+  'calls.signal': 'free',
+  'calls.current': 'free',
+  'group_calls.leave': 'free',
+  'group_calls.pull': 'free',
+  'group_calls.answer': 'free',
+  'group_calls.layer': 'free',
+  'secrets.keys': 'free',
+  'secrets.state': 'free',
+  'secrets.commits': 'free',
+}
+
 export class UserDO extends DurableObject<Env> {
   readonly sql: Sql
-  private userPts: number
+  /** 见 userPts */
+  private pts: number | null = null
   /**
    * 正在观察我在线状态的用户：user_id → 过期时间，以及对方是否隐藏了自己的最后上线时间（对等规则）。
    * 只在内存里，休眠后丢失，由对方续订恢复
    */
   private watchers = new Map<string, { expires: number; hides: boolean }>()
+  /** 确认过存在的用户 */
+  private existing = new Set<string>()
   /** 已处理过断开的连接：webSocketError 之后可能还会触发 webSocketClose */
   private gone = new WeakSet<WebSocket>()
   private vapid: Vapid | null = null
@@ -114,7 +169,6 @@ export class UserDO extends DurableObject<Env> {
   private deferred: Deferred[] = []
   /** 签发过的 ICE 服务器，在凭据有效期过半之前复用 */
   private ice: { servers: IceServer[]; expires: number } | null = null
-  /** 正在发起/接听/加入中的通话会话 ID：防止多设备或来电并发交错造成双通话 */
   /** 正在发起、接听或加入的通话所在的会话，n 为同一会话里还没结束的请求数（多台设备可能同时发起） */
   private pendingCall: { chat_id: string; n: number } | null = null
 
@@ -154,9 +208,16 @@ export class UserDO extends DurableObject<Env> {
     super(ctx, env)
     this.sql = new Sql(ctx.storage.sql)
     migrate(ctx.storage, USER_MIGRATIONS)
-    // user_pts 不落计数器，唤醒时取所有带 pts 的表的最大值。
-    // 多参数 max() 遇到 NULL 即返回 NULL，空表必须先 coalesce
-    this.userPts = this.sql.one<{ pts: number }>(
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG))
+  }
+
+  /**
+   * user_pts 不落计数器，由所有带 pts 的表的最大值恢复。这些表没有 pts 索引（省写入），要整张扫描，
+   * 所以用到时才查：在线状态、输入中、信令这些最频繁的唤醒都用不到。
+   * 多参数 max() 遇到 NULL 即返回 NULL，空表必须先 coalesce
+   */
+  private get userPts(): number {
+    return (this.pts ??= this.sql.one<{ pts: number }>(
       `SELECT max(
         coalesce((SELECT max(pts) FROM dialogs), 0),
         coalesce((SELECT max(pts) FROM settings), 0),
@@ -164,8 +225,11 @@ export class UserDO extends DurableObject<Env> {
         coalesce((SELECT max(pts) FROM calls), 0),
         coalesce((SELECT max(pts) FROM stickers), 0)
       ) AS pts`,
-    )!.pts
-    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG))
+    )!.pts)
+  }
+
+  private set userPts(pts: number) {
+    this.pts = pts
   }
 
   // ---------- WebSocket ----------
@@ -234,25 +298,13 @@ export class UserDO extends DurableObject<Env> {
     }
   }
 
-  /** 分层内存令牌桶：全局 WS 突发 + 查人/邀请链接防枚举 + 写操作防洪泛 */
+  /** 分层内存令牌桶：全局 WS 突发，再按方法分桶；没有列出的都当作写操作，新增方法不会漏掉限流 */
   private allowMethod(m: Method): boolean {
     if (!this.limiter.take('ws', 120, 40)) return false
-    if (m === 'users.resolve' || m === 'chats.checkInvite' || m === 'chats.join') {
-      return this.limiter.take('lookup', 20, 1)
-    }
-    if (
-      m === 'messages.send' ||
-      m === 'messages.sendMedia' ||
-      m === 'messages.sendSticker' ||
-      m === 'messages.forward' ||
-      m === 'secrets.send' ||
-      m === 'chats.create' ||
-      m === 'secrets.create' ||
-      m === 'secrets.prepare'
-    ) {
-      return this.limiter.take('write', 60, 20)
-    }
-    return true
+    const bucket = METHOD_BUCKETS[m] ?? 'other'
+    if (bucket === 'free') return true
+    const { capacity, refill } = BUCKET_LIMITS[bucket]
+    return this.limiter.take(bucket, capacity, refill)
   }
 
   private handle(ws: WebSocket, m: Method, p: unknown): Promise<Result<unknown>> {
@@ -672,6 +724,8 @@ export class UserDO extends DurableObject<Env> {
         // 群组与秘密聊天必须在自己的对话里才访问 ChatDO，避免伪造 chat_id 唤醒陌生 DO
         if ((isGroupChatId(chatId) || parseSecretChatId(chatId)) && !known.has(chatId)) return
         const peerId = pair?.find((id) => id !== me.user_id)
+        // 唤醒从没见过的 UserDO 会给它建表（1 行写入）：不在自己对话里的私聊，先确认对方存在
+        if (peerId && !known.has(chatId) && !(await this.userExists(peerId))) return
         const [presenceRes, viewedRes] = await Promise.allSettled([
           peerId ? this.env.USER.getByName(peerId).watchPresence(me.user_id, hides) : Promise.resolve(null),
           this.chat(chatId).view(chatId, me.user_id),
@@ -757,7 +811,8 @@ export class UserDO extends DurableObject<Env> {
 
     'chats.editTitle': async (me, { chat_id, random_id, title }) => {
       if (!isGroupChatId(chat_id)) return err('bad_request')
-      return this.wrote(me, chat_id, await this.chat(chat_id).editTitle(chat_id, me.user_id, random_id, title))
+      const res = await this.chat(chat_id).editTitle(chat_id, me.user_id, random_id, title)
+      return !res.ok || res.r === null ? (res as Result<null>) : this.wrote(me, chat_id, ok(res.r))
     },
 
     'chats.getInvite': async (me, { chat_id }) => {
@@ -1677,8 +1732,15 @@ export class UserDO extends DurableObject<Env> {
   /** 联系人与拉黑的对象：不能是自己，必须存在 */
   private async checkPeer(selfId: string, userId: string): Promise<Result<null>> {
     if (userId === selfId) return err('bad_request')
+    return (await this.userExists(userId)) ? ok(null) : err('not_found')
+  }
+
+  /** 用户是否存在：查过存在的记在内存里，资料页的续订不必每次都读 D1 */
+  private async userExists(userId: string): Promise<boolean> {
+    if (this.existing.has(userId)) return true
     const user = await this.env.DIRECTORY.prepare('SELECT 1 AS x FROM "user" WHERE id = ?').bind(userId).first()
-    return user ? ok(null) : err('not_found')
+    if (user) this.existing.add(userId)
+    return user !== null
   }
 
   /** 完整的账号设置：没有存过的项取默认值 */

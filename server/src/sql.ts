@@ -1,14 +1,18 @@
 /**
- * DO SQLite 的薄封装：累计 rowsWritten，供测试断言每个操作的写入行数（见 08 § 每操作成本）。
+ * DO SQLite 的薄封装：累计 rowsWritten 与 rowsRead（不含游标），供测试断言每个操作的行数（见 08 § 每操作成本）。
  */
 export class Sql {
   rowsWritten = 0
+  rowsRead = 0
 
   constructor(private readonly sql: SqlStorage) {}
 
   /** 读取：返回全部行 */
   all<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]): T[] {
-    return this.sql.exec<T>(query, ...bindings).toArray()
+    const cursor = this.sql.exec<T>(query, ...bindings)
+    const rows = cursor.toArray()
+    this.rowsRead += cursor.rowsRead
+    return rows
   }
 
   one<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]): T | undefined {

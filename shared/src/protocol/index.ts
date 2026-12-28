@@ -1124,7 +1124,8 @@ export type MethodResults = {
   'chats.addMembers': Written
   'chats.removeMember': Written
   'chats.leave': Written
-  'chats.editTitle': Written
+  /** 群名没变时为 null */
+  'chats.editTitle': Written | null
   'chats.getInvite': { code: string }
   'chats.resetInvite': { code: string }
   'chats.checkInvite': InvitePreview
