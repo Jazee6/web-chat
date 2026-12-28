@@ -84,7 +84,7 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
     <section
       id={id}
       aria-labelledby={`${id}-title`}
-      className="mx-auto flex w-full max-w-6xl scroll-mt-14 flex-col gap-10 px-6 py-16 md:py-20"
+      className="mx-auto flex w-full max-w-6xl scroll-mt-8 flex-col gap-10 px-6 py-16 md:py-20"
     >
       <div className="flex max-w-2xl flex-col gap-3">
         <h2 id={`${id}-title`} className="text-3xl font-semibold tracking-tight text-balance md:text-4xl">
@@ -128,8 +128,9 @@ export function LandingPage({ lang }: { lang: Lang }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50">
         {t.nav.skip}
       </a>
-      <header className="sticky top-0 z-40 border-b app-blur">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-6 px-6">
+      {/* 浮在内容上：不占高度，首屏从它下面开始 */}
+      <header className="sticky top-3 z-40 mx-auto -mb-15 w-full max-w-6xl px-3">
+        <div className="flex h-12 items-center gap-6 rounded-full glass ps-5 pe-2">
           <a href={PATHS[lang]} className="flex shrink-0 items-center gap-2 font-semibold whitespace-nowrap">
             <MessageCircleIcon className="size-5" />
             Web Chat
@@ -175,10 +176,10 @@ export function LandingPage({ lang }: { lang: Lang }) {
           <div aria-hidden className="absolute inset-0 -z-10 bg-grid" />
           <div
             aria-hidden
-            className="absolute top-[28rem] left-1/2 -z-10 size-[40rem] -translate-x-1/2 rounded-full bg-sidebar-primary/25 blur-3xl"
+            className="absolute top-[28rem] left-1/2 -z-10 size-[40rem] -translate-x-1/2 rounded-full bg-foreground/10 blur-3xl"
           />
 
-          <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-14 px-6 pt-16 pb-24 md:pt-20">
+          <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-14 px-6 pt-31 pb-24 md:pt-35">
             <div className="flex max-w-3xl flex-col items-center gap-6 text-center">
               <a
                 href={REPO}
@@ -244,7 +245,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
               <ArrowDownIcon className="size-4 md:hidden" />
               WebSocket
             </div>
-            <Node icon={<ServerIcon />} title={a.worker} items={a.workerItems} className="border-sidebar-primary/50" />
+            <Node icon={<ServerIcon />} title={a.worker} items={a.workerItems} className="border-foreground/40" />
             <div className="flex flex-col items-center text-muted-foreground">
               <ArrowRightIcon className="hidden size-4 md:block" />
               <ArrowDownIcon className="size-4 md:hidden" />

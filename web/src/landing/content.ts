@@ -34,7 +34,6 @@ export type Copy = {
     meReplyTo: string
     linkTitle: string
     linkDomain: string
-    typing: string
     composer: string
   }
   features: { title: string; lead: string; items: Feature[] }
@@ -99,7 +98,6 @@ const en: Copy = {
     meReplyTo: 'Forecast says sunny all Saturday ☀️',
     linkTitle: 'Lakeside Loop · 12 km, 3 h 40 min',
     linkDomain: 'trails.example',
-    typing: 'Bob is typing',
     composer: 'Message',
   },
   features: {
@@ -275,7 +273,6 @@ const zh: Copy = {
     meReplyTo: '天气预报说周六一整天都是晴天 ☀️',
     linkTitle: '湖畔环线 · 12 公里，3 小时 40 分',
     linkDomain: 'trails.example',
-    typing: '老周正在输入',
     composer: '消息',
   },
   features: {

@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { LinkIcon, WifiOffIcon } from 'lucide-react'
+import { ChevronLeftIcon, LinkIcon, WifiOffIcon } from 'lucide-react'
 import { MAX_GROUP_MEMBERS, type InvitePreview } from 'shared/protocol'
 
+import { InfoPage } from '@/components/info-page'
 import { SkeletonText } from '@/components/skeleton-text'
 import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { SidebarTrigger } from '@/components/ui/sidebar'
+import { useSidebar } from '@/components/ui/sidebar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { toast } from '@/components/ui/toast'
@@ -14,7 +15,6 @@ import { UserAvatar } from '@/components/user-avatar'
 import { OpFailure, call, useConnectionStatus } from '@/sync/client'
 import { randomId } from '@/sync/logic'
 import { opErrorMessage } from './errors'
-import { PlayerSlot } from '@/features/voice/player-bar'
 
 /** 打开邀请链接的原因说明：链接失效、被移除过、群已满 */
 const PROBLEMS: Partial<Record<string, { title: string; description: string }>> = {
@@ -29,6 +29,7 @@ type State = { k: 'loading' } | { k: 'preview'; preview: InvitePreview } | { k: 
 export function JoinPage({ code }: { code: string }) {
   const navigate = useNavigate()
   const status = useConnectionStatus()
+  const { isMobile } = useSidebar()
   const [state, setState] = useState<State>({ k: 'loading' })
   const [attempt, setAttempt] = useState(0)
 
@@ -52,12 +53,16 @@ export function JoinPage({ code }: { code: string }) {
   }, [code, attempt, navigate, status])
 
   return (
-    <div className="flex h-svh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 px-3">
-        <SidebarTrigger />
-        <h1 className="truncate font-medium">Invite</h1>
-        <PlayerSlot />
-      </header>
+    <InfoPage
+      title="Invite"
+      back={
+        isMobile && (
+          <Button variant="glass" size="icon-lg" aria-label="Back to chats" nativeButton={false} render={<Link to="/" />}>
+            <ChevronLeftIcon />
+          </Button>
+        )
+      }
+    >
       {state.k === 'loading' && status === 'offline' ? (
         <Empty>
           <EmptyHeader>
@@ -75,7 +80,7 @@ export function JoinPage({ code }: { code: string }) {
         <Empty>
           <EmptyHeader>
             <EmptyMedia>
-              <Skeleton variant="avatar" className="size-10" />
+              <Skeleton variant="avatar" className="size-24" />
             </EmptyMedia>
             <EmptyTitle>
               <SkeletonText className="w-40" />
@@ -85,7 +90,7 @@ export function JoinPage({ code }: { code: string }) {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Skeleton variant="control" className="h-9 w-28" />
+            <Skeleton variant="control" className="h-10 w-28" />
           </EmptyContent>
         </Empty>
       ) : state.k === 'preview' ? (
@@ -100,7 +105,7 @@ export function JoinPage({ code }: { code: string }) {
           }}
         />
       )}
-    </div>
+    </InfoPage>
   )
 }
 
@@ -131,7 +136,7 @@ function Preview({ code, preview }: { code: string; preview: InvitePreview }) {
     <Empty>
       <EmptyHeader>
         <EmptyMedia>
-          <UserAvatar name={preview.title} image={null} size="lg" />
+          <UserAvatar name={preview.title} image={null} size="xl" />
         </EmptyMedia>
         <EmptyTitle role="heading" aria-level={2}>
           {preview.title}
@@ -142,7 +147,7 @@ function Preview({ code, preview }: { code: string; preview: InvitePreview }) {
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button disabled={pending || full} onClick={() => void join()}>
+        <Button size="lg" disabled={pending || full} onClick={() => void join()}>
           {pending && <Spinner data-icon="inline-start" />}
           Join group
         </Button>

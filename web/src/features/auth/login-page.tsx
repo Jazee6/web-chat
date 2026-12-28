@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { CircleAlertIcon } from 'lucide-react'
+import { MessageCircleIcon } from 'lucide-react'
 
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
 import { signIn } from './session'
 
@@ -11,17 +11,22 @@ export function LoginPage({ error }: { error: string | undefined }) {
   const [redirecting, setRedirecting] = useState(false)
 
   return (
-    <div className="flex min-h-svh items-center justify-center p-6">
-      <div className="flex w-full max-w-sm flex-col gap-4">
-        <Alert variant="destructive">
-          <CircleAlertIcon />
-          <AlertTitle>Couldn’t sign you in</AlertTitle>
-          <AlertDescription>
-            {error ? `The sign-in service returned: ${error}.` : 'Something went wrong while signing in.'} Try again, or contact your
-            administrator if this keeps happening.
-          </AlertDescription>
-        </Alert>
+    <Empty className="min-h-svh">
+      <EmptyHeader role="alert">
+        <EmptyMedia variant="icon">
+          <MessageCircleIcon />
+        </EmptyMedia>
+        <EmptyTitle role="heading" aria-level={1}>
+          Couldn’t sign you in
+        </EmptyTitle>
+        <EmptyDescription>
+          {error ? `The sign-in service returned: ${error}.` : 'Something went wrong while signing in.'} Try again, or contact your
+          administrator if this keeps happening.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
         <Button
+          size="lg"
           disabled={redirecting}
           onClick={() => {
             setRedirecting(true)
@@ -31,7 +36,7 @@ export function LoginPage({ error }: { error: string | undefined }) {
           {redirecting && <Spinner data-icon="inline-start" />}
           Try again
         </Button>
-      </div>
-    </div>
+      </EmptyContent>
+    </Empty>
   )
 }

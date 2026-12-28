@@ -82,8 +82,9 @@ export function renderLanding(lang: Lang, css: string[]): string {
   const head = [
     '<meta charset="UTF-8" />',
     '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-    '<meta name="color-scheme" content="dark" />',
-    '<meta name="theme-color" content="#0a0a0a" />',
+    '<meta name="color-scheme" content="light dark" />',
+    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff" />',
+    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0a0a" />',
     `<title>${esc(t.title)}</title>`,
     `<meta name="description" content="${esc(t.description)}" />`,
     `<link rel="canonical" href="${url}" />`,
@@ -108,7 +109,7 @@ export function renderLanding(lang: Lang, css: string[]): string {
     `<script type="application/ld+json">${jsonLd(structuredData(lang))}</script>`,
   ]
   const body = renderToStaticMarkup(<LandingPage lang={lang} />)
-  return `<!doctype html>\n<html lang="${HTML_LANG[lang]}" class="dark">\n<head>\n${head.join('\n')}\n</head>\n<body>${body}</body>\n</html>\n`
+  return `<!doctype html>\n<html lang="${HTML_LANG[lang]}" class="system">\n<head>\n${head.join('\n')}\n</head>\n<body>${body}</body>\n</html>\n`
 }
 
 /** llms-full.txt：llms.txt 加上介绍页的全部文字（英文为主，常见问题另附中文），与页面同源，不会说法不一 */

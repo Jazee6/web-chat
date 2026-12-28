@@ -78,13 +78,13 @@ function MessageTime({ className, ...props }: React.ComponentProps<'span'>) {
 
 /**
  * 被回复的消息：气泡上方的一个描边小气泡，用细线连到下面的回复。
- * 细线从小气泡外侧的中间拐下去，盖住 MessageContent 的间距，到回复的上沿为止
+ * 细线从小气泡外侧的中间拐下去，盖住 MessageContent 的间距（与回复让给回应的那段），到回复的上沿为止
  */
 function MessageQuote({ className, render, ...props }: useRender.ComponentProps<'div'>) {
   return (
     <div
       data-slot="message-quote"
-      className="relative -mb-1 flex max-w-[80%] min-w-0 before:absolute before:top-1/2 before:-bottom-1 before:w-3 before:border-border group-data-[align=end]/message:pe-6 group-data-[align=end]/message:before:end-2 group-data-[align=end]/message:before:rounded-se-xl group-data-[align=end]/message:before:border-e-2 group-data-[align=end]/message:before:border-t-2 group-data-[align=start]/message:ps-6 group-data-[align=start]/message:before:start-2 group-data-[align=start]/message:before:rounded-ss-xl group-data-[align=start]/message:before:border-s-2 group-data-[align=start]/message:before:border-t-2"
+      className="relative -mb-1 flex max-w-[80%] min-w-0 before:absolute before:top-1/2 before:-bottom-1 has-[+[data-reactions]]:before:-bottom-6 before:w-3 before:border-border group-data-[align=end]/message:pe-6 group-data-[align=end]/message:before:end-2 group-data-[align=end]/message:before:rounded-se-xl group-data-[align=end]/message:before:border-e-2 group-data-[align=end]/message:before:border-t-2 group-data-[align=start]/message:ps-6 group-data-[align=start]/message:before:start-2 group-data-[align=start]/message:before:rounded-ss-xl group-data-[align=start]/message:before:border-s-2 group-data-[align=start]/message:before:border-t-2"
     >
       {useRender({
         defaultTagName: 'div',

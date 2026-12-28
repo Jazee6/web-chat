@@ -86,7 +86,7 @@ flowchart TB
 - **界面**：文案为英文硬编码（不引入 i18n）。
 - **主题**（`lib/theme.ts`）：跟随系统（默认）、浅色、深色，在 设置 → Appearance 里选，只存在本机。根元素的类是 `system` / `light` / `dark`，颜色变量与 `dark:` 变体都由它决定（`index.css`）；首屏绘制之前由 `public/theme.js` 先写好（生产环境的 CSP 不允许内联脚本，所以单独成文件，由 Service Worker 预缓存）。通话界面与图片查看器总是深色：容器上加 `dark` 类。
 - **玻璃材质**：浮在内容上的按钮、胶囊与菜单用 `glass` 工具类（模糊、饱和度与细高光边，不做折射），不支持背景模糊或系统设置了降低透明度时退回不透明的底色。
-- **介绍页**（`src/landing`，[ADR-0015](../adr/0015-prerendered-landing-page-at-root.md)）：未登录时 `/`（英文）与 `/zh`（中文）显示的开源项目介绍，不属于 SPA。用 React 与应用的组件、主题写成，`vite.config.ts` 的 `landing` 插件在构建后用 `react-dom/server` 渲染成 `en.html`、`zh.html`，样式表沿用应用那份，页面不带 JS（演示会话的动画是纯 CSS，FAQ 是 `<details>`）；开发时由同一插件在 Worker 之前接管 `/` 与 `/zh`。文案集中在 `content.ts`，`llms-full.txt` 也由它与 `public/llms.txt` 生成。canonical、hreflang、`sitemap.xml` 与 OG 图（`public/og-{en,zh}.png`，1200×630）都指向官网 chat.vuiki.com：所有部署共用同一份内容。外壳 `index.html` 带 `noindex`。路由切换用 View Transitions API 做共享元素动画（头像 → 资料页）。
+- **介绍页**（`src/landing`，[ADR-0015](../adr/0015-prerendered-landing-page-at-root.md)）：未登录时 `/`（英文）与 `/zh`（中文）显示的开源项目介绍，不属于 SPA。用 React 与应用的组件、主题写成，没有脚本读不到应用里选的主题，浅色深色只跟随系统；`vite.config.ts` 的 `landing` 插件在构建后用 `react-dom/server` 渲染成 `en.html`、`zh.html`，样式表沿用应用那份，页面不带 JS（演示会话的动画是纯 CSS，FAQ 是 `<details>`）；开发时由同一插件在 Worker 之前接管 `/` 与 `/zh`。文案集中在 `content.ts`，`llms-full.txt` 也由它与 `public/llms.txt` 生成。canonical、hreflang、`sitemap.xml` 与 OG 图（`public/og-{en,zh}.png`，1200×630）都指向官网 chat.vuiki.com：所有部署共用同一份内容。外壳 `index.html` 带 `noindex`。路由切换用 View Transitions API 做共享元素动画（头像 → 资料页）。
 
 ## 消息列表
 

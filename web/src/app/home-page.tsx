@@ -19,8 +19,8 @@ export function HomePage() {
 
   return (
     <div className="flex h-svh flex-col">
-      <header className="flex h-14 shrink-0 items-center gap-2 px-3">
-        <SidebarTrigger />
+      <header className="flex h-12 shrink-0 items-center gap-2 px-3">
+        <SidebarTrigger variant="glass" size="icon-lg" />
         <PlayerSlot />
       </header>
       <Empty>
