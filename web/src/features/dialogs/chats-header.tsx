@@ -35,27 +35,51 @@ import { SearchField } from '@/features/search/global-search'
 import { topics } from '@/sync/bridge'
 import { useOpened } from '@/hooks/use-opened'
 import { useLiveQuery } from '@/sync/live-query'
+import { NewButton } from './new-button'
+
+export const CHATS_TITLE = 'Chats'
 
 const SettingsDialog = lazy(() => import('@/features/settings/settings-dialog').then((m) => ({ default: m.SettingsDialog })))
 
-/**
- * 对话列表顶部：搜索框和「更多」菜单（身份、联系人、最近通话、设置、GitHub、退出登录）。
- * 移动端抽屉是全宽的，左侧多一个收起按钮
- */
-export function ChatsHeader({ query, onQueryChange }: { query: string; onQueryChange: (query: string) => void }) {
-  // 手机上对话列表占满主区，播放条也要放在这里；桌面端的播放条在主区的标题栏里
-  const { isMobile } = useSidebar()
+/** 桌面端左栏顶部：搜索框、新建与「更多」菜单 */
+export function ChatsToolbar({ query, onQueryChange }: { query: string; onQueryChange: (query: string) => void }) {
   return (
     <SidebarHeader variant="toolbar">
-      <SidebarTrigger className="hidden in-data-[mobile=true]:inline-flex" />
       <SearchField value={query} onChange={onQueryChange} />
-      {isMobile && <PlayerSlot compact />}
-      <MoreMenu />
+      <div className="flex">
+        <NewButton />
+        <MoreMenu />
+      </div>
     </SidebarHeader>
   )
 }
 
+/**
+ * 手机上浮在列表上方：播放条（对话列表占满主区，放在这里）与「更多」菜单，大标题滚出去后中间显示小标题。
+ * 在抽屉里打开时左侧多一个收起按钮
+ */
+export function ChatsTitleBar({ collapsed }: { collapsed: boolean }) {
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex h-14 items-center gap-2 px-3 *:pointer-events-auto">
+      <SidebarTrigger variant="glass" size="icon-lg" className="hidden in-data-[mobile=true]:inline-flex" />
+      <PlayerSlot compact />
+      <div
+        aria-hidden
+        data-active={collapsed}
+        className="absolute left-1/2 -translate-x-1/2 rounded-4xl glass px-4 py-1.5 text-sm font-semibold transition duration-standard ease-enter data-[active=false]:pointer-events-none data-[active=false]:opacity-0 motion-safe:data-[active=false]:translate-y-2"
+      >
+        {CHATS_TITLE}
+      </div>
+      <div className="ml-auto">
+        <MoreMenu />
+      </div>
+    </div>
+  )
+}
+
+/** 「更多」菜单：身份、联系人、最近通话、设置、GitHub、退出登录 */
 function MoreMenu() {
+  const { isMobile } = useSidebar()
   const me = useMe()
   const { setPanel } = useSidebarPanel()
   const unsent = useLiveQuery<{ n: number }>('SELECT count(*) AS n FROM outbox', [], [topics.outbox])?.[0]?.n ?? 0
@@ -82,7 +106,9 @@ function MoreMenu() {
     <>
       <DropdownMenu>
         <Tooltip>
-          <TooltipTrigger render={<DropdownMenuTrigger render={<Button variant="ghost" size="icon" />} />}>
+          <TooltipTrigger
+            render={<DropdownMenuTrigger render={<Button variant={isMobile ? 'glass' : 'ghost'} size={isMobile ? 'icon-lg' : 'icon'} />} />}
+          >
             <EllipsisIcon />
             <span className="sr-only">More</span>
           </TooltipTrigger>

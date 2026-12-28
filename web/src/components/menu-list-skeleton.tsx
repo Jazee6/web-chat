@@ -12,8 +12,8 @@ const WIDTHS = [
 ]
 
 /**
- * 侧栏列表加载时的占位：与 size="lg" 的行（头像、名字与第二行）同样的高度和位置。
- * 第二行随列表：对话列表固定为徽标的高度（h-5），最近通话是一行小字，联系人通常没有第二行
+ * 侧栏列表加载时的占位：与列表里的行（头像、名字与第二行）同样的高度和位置。
+ * 随列表：对话列表是大头像与两行预览，最近通话是一行小字，联系人通常没有第二行
  */
 export function MenuListSkeleton({ rows = 'dialog' }: { rows?: 'dialog' | 'call' | 'contact' }) {
   return (
@@ -22,12 +22,20 @@ export function MenuListSkeleton({ rows = 'dialog' }: { rows?: 'dialog' | 'call'
         <SidebarMenu>
           {WIDTHS.map(([name, second], i) => (
             <SidebarMenuItem key={i}>
-              <div className="flex h-14 items-center gap-2 px-3">
-                <Skeleton variant="avatar" className="size-8 shrink-0" />
-                <div className="grid min-w-0 flex-1 gap-0.5">
-                  <SkeletonText className={cn('text-sm', name)} />
-                  {rows !== 'contact' && <SkeletonText className={cn('text-xs', rows === 'dialog' && 'h-5', second)} />}
-                </div>
+              <div className={cn('flex items-center px-3', rows === 'dialog' ? 'h-20 gap-3 md:h-17' : 'h-14 gap-2')}>
+                <Skeleton variant="avatar" className={cn('shrink-0', rows === 'dialog' ? 'size-12' : 'size-8')} />
+                {rows === 'dialog' ? (
+                  <div className="min-w-0 flex-1">
+                    <SkeletonText className={cn('text-base md:text-sm', name)} />
+                    <SkeletonText className="w-full text-sm/5 md:text-xs/4" />
+                    <SkeletonText className={cn('text-sm/5 md:text-xs/4', second)} />
+                  </div>
+                ) : (
+                  <div className="grid min-w-0 flex-1 gap-0.5">
+                    <SkeletonText className={cn('text-sm', name)} />
+                    {rows === 'call' && <SkeletonText className={cn('text-xs', second)} />}
+                  </div>
+                )}
               </div>
             </SidebarMenuItem>
           ))}

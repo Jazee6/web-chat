@@ -427,6 +427,10 @@ const sidebarMenuButtonVariants = cva(
         default: 'h-9 text-sm',
         sm: 'h-8 text-xs',
         lg: 'h-14 px-3 text-sm group-data-[collapsible=icon]:p-0!',
+        // 对话列表的一行：大头像、名字与两行预览
+        xl: 'h-20 gap-3 rounded-2xl px-3 text-base group-data-[collapsible=icon]:p-0! md:h-17 md:text-sm',
+        // 网格里的一格：头像在上、名字在下
+        tile: 'flex-col justify-start gap-1.5 overflow-visible rounded-2xl px-1 pt-3 pb-2 text-xs',
       },
     },
     defaultVariants: {

@@ -1,3 +1,5 @@
+import type { ComponentProps } from 'react'
+
 import { Avatar, AvatarBadge, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { initials } from '@/lib/format'
 
@@ -9,7 +11,7 @@ export function UserAvatar({
 }: {
   name: string | null
   image: string | null
-  size?: 'default' | 'sm' | 'lg' | 'xl'
+  size?: ComponentProps<typeof Avatar>['size']
   online?: boolean
 }) {
   return (

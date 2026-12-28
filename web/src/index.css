@@ -251,9 +251,9 @@
  * 气泡的小尾巴：垫在气泡下面填满下角的圆角，再向外探出 6px。底色由气泡的 variant 写在 ::after 上，形状用 mask 裁出，
  * 所以落在什么背景上都行
  */
-@utility chat-fade {
-  /* 会话页的消息从浮着的标题栏、输入栏下面滚过，到页面上下边缘淡出 */
-  mask-image: linear-gradient(to bottom, transparent, black 4.5rem, black calc(100% - var(--chat-footer, 0px)), transparent);
+/* 内容从浮着的标题栏、底栏下面滚过，到上下边缘淡出；两条的高度由使用处给出 */
+@utility edge-fade {
+  mask-image: linear-gradient(to bottom, transparent, black var(--fade-top, 0px), black calc(100% - var(--fade-bottom, 0px)), transparent);
 }
 @utility bubble-tail {
   isolation: isolate;

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactElement } from 'react'
 import { MenuListSkeleton } from '@/components/menu-list-skeleton'
 import { Link, useParams } from '@tanstack/react-router'
-import { BellIcon, BellOffIcon, LockIcon, MessageCircleIcon, PinIcon, PinOffIcon, Trash2Icon } from 'lucide-react'
+import { BellIcon, BellOffIcon, LockIcon, LogOutIcon, MessageCircleIcon, PinIcon, PinOffIcon, Trash2Icon } from 'lucide-react'
 import type { ServiceAction } from 'shared/protocol'
 
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +24,7 @@ import { DeleteDialogAlert } from '@/features/groups/delete-dialog-button'
 import { useListMotion } from '@/hooks/use-list-motion'
 import { useUsers } from '@/hooks/use-users'
 import { formatDialogDate } from '@/lib/format'
+import { fadeInOutMotion } from '@/lib/presence'
 import { describeAction, describeMedia, describeRecall } from 'shared/text'
 import { topics } from '@/sync/bridge'
 import { useLiveQuery } from '@/sync/live-query'
@@ -69,10 +70,11 @@ export const DIALOGS_FROM = `
 
 /** 按最后一条消息的时间排序（服务端不保证跨会话顺序，见 03 § 顺序与一致性保证） */
 export const DIALOGS_ORDER = 'ORDER BY d.top_date DESC'
-/** 对话列表：置顶对话在最上面，后置顶的在前；搜索结果不受置顶影响，仍用 DIALOGS_ORDER */
+/** 对话列表：置顶对话在最上面的网格里，后置顶的在前；搜索结果不受置顶影响，仍用 DIALOGS_ORDER */
 const DIALOG_LIST_ORDER = 'ORDER BY d.pinned_rank DESC NULLS LAST, d.top_date DESC'
 
 export function DialogList() {
+  const gridRef = useListMotion<HTMLUListElement>()
   const listRef = useListMotion<HTMLUListElement>()
   const rows = useLiveQuery<DialogRow>(`${DIALOGS_FROM} ${DIALOG_LIST_ORDER}`, [], [topics.dialogs, topics.users, topics.drafts])
 
@@ -96,112 +98,108 @@ export function DialogList() {
     )
   }
 
+  const pinned = rows.filter((row) => row.pinned === 1)
   return (
-    <SidebarGroup>
-      <SidebarGroupContent>
-        <SidebarMenu ref={listRef} className="relative">
-          {rows.map((row) => (
-            <DialogItem key={row.chat_id} row={row} />
-          ))}
-        </SidebarMenu>
-      </SidebarGroupContent>
-    </SidebarGroup>
+    <>
+      {pinned.length > 0 && (
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <ul ref={gridRef} aria-label="Pinned chats" className="relative grid grid-cols-3 gap-1">
+              {pinned.map((row) => (
+                <PinnedItem key={row.chat_id} row={row} />
+              ))}
+            </ul>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+      {rows.length > pinned.length && (
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu ref={listRef} className="relative">
+              {rows.map((row) => row.pinned === 0 && <DialogItem key={row.chat_id} row={row} />)}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      )}
+    </>
   )
 }
 
-/** 对话列表中的一项：点击打开会话，移动端同时收起抽屉；右键（触屏长按）置顶、静音，只读对话与秘密聊天还可以删除 */
-export function DialogItem({ row }: { row: DialogRow }) {
+/** 最后一条消息的一行描述；没有消息时为 null */
+function usePreview(row: DialogRow) {
   const me = useMe()
   const users = useUsers()
+  if (row.top_sender_id === null) return null
+  if (row.top_kind === 'recalled') return describeRecall(row.top_sender_id, me.id, users)
+  if (row.top_kind === 'cipher' || row.top_kind === 'sealed') return 'Encrypted message'
+  if (row.top_action !== null) {
+    return describeAction(JSON.parse(row.top_action) as ServiceAction, row.top_sender_id, me.id, users)
+  }
+  // 群组里标出发送者，私聊只标出自己
+  const sender = row.top_sender_id === me.id ? 'You' : row.kind === 'group' ? (users.get(row.top_sender_id)?.name ?? null) : null
+  const text =
+    row.top_kind === 'album'
+      ? describeMedia({
+          kind: 'album',
+          count: row.top_count ?? 1,
+          ...(row.top_videos !== null ? { videos: row.top_videos } : {}),
+          ...(row.top_duration !== null ? { duration: row.top_duration } : {}),
+        })
+      : row.top_kind === 'file'
+        ? describeMedia({ kind: 'file', name: row.top_text ?? '' })
+        : row.top_kind === 'voice'
+          ? describeMedia({ kind: 'voice', duration: row.top_duration ?? 0 })
+          : row.top_kind === 'sticker'
+            ? describeMedia({ kind: 'sticker' })
+            : row.top_text
+  return sender ? `${sender}: ${text}` : text
+}
+
+/** 要显示的未读数：正在贴底阅读的会话来消息时马上就读到，不显示，免得闪一下 */
+function useUnread(row: DialogRow) {
+  return useFollowingChat() === row.chat_id ? 0 : row.unread
+}
+
+/** 打开会话的链接，移动端同时收起抽屉 */
+function useDialogLink(row: DialogRow) {
   const { chatId } = useParams({ strict: false })
   const { isMobile, setOpenMobile } = useSidebar()
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  // 正在贴底阅读的会话来消息时马上就读到，不显示未读数，免得闪一下
-  const unread = useFollowingChat() === row.chat_id ? 0 : row.unread
-  const deletable = row.status === 'left' || row.kind === 'secret'
-
-  const preview = () => {
-    if (row.top_sender_id === null) return null
-    if (row.top_kind === 'recalled') return describeRecall(row.top_sender_id, me.id, users)
-    if (row.top_kind === 'cipher' || row.top_kind === 'sealed') return 'Encrypted message'
-    if (row.top_action !== null) {
-      return describeAction(JSON.parse(row.top_action) as ServiceAction, row.top_sender_id, me.id, users)
-    }
-    // 群组里标出发送者，私聊只标出自己
-    const sender = row.top_sender_id === me.id ? 'You' : row.kind === 'group' ? (users.get(row.top_sender_id)?.name ?? null) : null
-    const text =
-      row.top_kind === 'album'
-        ? describeMedia({
-            kind: 'album',
-            count: row.top_count ?? 1,
-            ...(row.top_videos !== null ? { videos: row.top_videos } : {}),
-            ...(row.top_duration !== null ? { duration: row.top_duration } : {}),
-          })
-        : row.top_kind === 'file'
-          ? describeMedia({ kind: 'file', name: row.top_text ?? '' })
-          : row.top_kind === 'voice'
-            ? describeMedia({ kind: 'voice', duration: row.top_duration ?? 0 })
-            : row.top_kind === 'sticker'
-              ? describeMedia({ kind: 'sticker' })
-              : row.top_text
-    return sender ? `${sender}: ${text}` : text
+  return {
+    isActive: row.chat_id === chatId,
+    render: <Link to="/c/$chatId" params={{ chatId: row.chat_id }} />,
+    onClick: () => {
+      if (isMobile) setOpenMobile(false)
+    },
   }
+}
 
+/** 未读数与提及：提及即使在静音的对话里也醒目 */
+function UnreadBadges({ row, unread }: { row: DialogRow; unread: number }) {
+  if (unread === 0) return null
   return (
-    <SidebarMenuItem>
+    <span className="flex shrink-0 items-center gap-1">
+      {row.mentioned === 1 && (
+        <Badge>
+          <span aria-hidden>@</span>
+          <span className="sr-only">Mentioned</span>
+        </Badge>
+      )}
+      <Badge variant={row.muted === 1 ? 'secondary' : 'default'}>
+        {unread}
+        <span className="sr-only"> unread</span>
+      </Badge>
+    </span>
+  )
+}
+
+/** 对话的右键（触屏长按）菜单：置顶、静音，只读对话与秘密聊天还可以删除 */
+function DialogMenu({ row, trigger }: { row: DialogRow; trigger: ReactElement }) {
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const deletable = row.status === 'left' || row.kind === 'secret'
+  return (
+    <>
       <ContextMenu>
-        <ContextMenuTrigger
-          render={
-            <SidebarMenuButton
-              size="lg"
-              isActive={row.chat_id === chatId}
-              render={<Link to="/c/$chatId" params={{ chatId: row.chat_id }} />}
-              onClick={() => {
-                if (isMobile) setOpenMobile(false)
-              }}
-            />
-          }
-        >
-          <UserAvatar name={row.name} image={row.image} />
-          <div className="grid min-w-0 flex-1 grid-cols-1 gap-0.5">
-            <div className="flex items-baseline justify-between gap-2">
-              {/* 基线取自名字：图标没有文字基线，排在最前面时这一行会比别的行低 */}
-              <span className="flex min-w-0 items-baseline gap-1">
-                {row.kind === 'secret' && <LockIcon className="size-3.5 shrink-0 self-center text-primary" aria-label="Secret chat" />}
-                <span className="truncate font-medium">{row.name ?? ' '}</span>
-                {row.muted === 1 && <BellOffIcon className="size-3.5 shrink-0 self-center text-muted-foreground" aria-label="Muted" />}
-              </span>
-              {row.top_date !== null && <span className="shrink-0 text-xs text-muted-foreground">{formatDialogDate(row.top_date)}</span>}
-            </div>
-            {/* 固定为徽标的高度：有没有未读数，标题都在同一位置 */}
-            <div className="flex h-5 items-center justify-between gap-2">
-              {row.draft !== null && row.chat_id !== chatId ? (
-                <span className="truncate text-xs text-muted-foreground">
-                  <span className="text-destructive">Draft:</span> {row.draft}
-                </span>
-              ) : (
-                <span className="truncate text-xs text-muted-foreground">{preview()}</span>
-              )}
-              {unread > 0 ? (
-                <span className="flex shrink-0 items-center gap-1">
-                  {/* 提及即使在静音的对话里也醒目 */}
-                  {row.mentioned === 1 && (
-                    <Badge>
-                      <span aria-hidden>@</span>
-                      <span className="sr-only">Mentioned</span>
-                    </Badge>
-                  )}
-                  <Badge variant={row.muted === 1 ? 'secondary' : 'default'}>
-                    {unread}
-                    <span className="sr-only"> unread</span>
-                  </Badge>
-                </span>
-              ) : (
-                row.pinned === 1 && <PinIcon className="size-3.5 shrink-0 text-muted-foreground" aria-label="Pinned" />
-              )}
-            </div>
-          </div>
-        </ContextMenuTrigger>
+        <ContextMenuTrigger render={trigger} />
         <ContextMenuContent>
           <ContextMenuItem onClick={() => void setPinned(row.chat_id, row.pinned !== 1)}>
             {row.pinned === 1 ? <PinOffIcon /> : <PinIcon />}
@@ -247,6 +245,98 @@ export function DialogItem({ row }: { row: DialogRow }) {
           onOpenChange={setConfirmDelete}
         />
       )}
+    </>
+  )
+}
+
+/** 对话列表中的一行：大头像、名字与时间、两行预览 */
+export function DialogItem({ row }: { row: DialogRow }) {
+  const preview = usePreview(row)
+  const unread = useUnread(row)
+  const link = useDialogLink(row)
+  return (
+    <SidebarMenuItem>
+      <DialogMenu
+        row={row}
+        trigger={
+          <SidebarMenuButton size="xl" {...link}>
+            <UserAvatar name={row.name} image={row.image} size="row" />
+            <div className="grid min-w-0 flex-1 grid-cols-1">
+              <div className="flex items-baseline justify-between gap-2">
+                {/* 基线取自名字：图标没有文字基线，排在最前面时这一行会比别的行低 */}
+                <span className="flex min-w-0 items-baseline gap-1">
+                  {row.kind === 'secret' && <LockIcon className="size-3.5 shrink-0 self-center text-primary" aria-label="Secret chat" />}
+                  <span className="truncate font-semibold">{row.name ?? ' '}</span>
+                  {row.muted === 1 && <BellOffIcon className="size-3.5 shrink-0 self-center text-muted-foreground" aria-label="Muted" />}
+                </span>
+                {row.top_date !== null && (
+                  <span className="shrink-0 text-sm font-normal text-muted-foreground md:text-xs">{formatDialogDate(row.top_date)}</span>
+                )}
+              </div>
+              {/* 总是两行高：预览只有一行时，名字也在同一位置 */}
+              <div className="flex justify-between gap-2 text-sm/5 font-normal text-muted-foreground md:text-xs/4">
+                <span className="line-clamp-2 h-[2lh] min-w-0 wrap-anywhere">
+                  {row.draft !== null && !link.isActive ? (
+                    <>
+                      <span className="text-destructive">Draft:</span> {row.draft}
+                    </>
+                  ) : (
+                    preview
+                  )}
+                </span>
+                <span className="flex h-5 shrink-0 items-center">
+                  {unread > 0 ? (
+                    <UnreadBadges row={row} unread={unread} />
+                  ) : (
+                    // 列表里置顶的都在上面的网格里，这里只在搜索结果里出现
+                    row.pinned === 1 && <PinIcon className="size-3.5 text-muted-foreground" aria-label="Pinned" />
+                  )}
+                </span>
+              </div>
+            </div>
+          </SidebarMenuButton>
+        }
+      />
     </SidebarMenuItem>
+  )
+}
+
+/** 置顶对话网格里的一格：大头像下面是名字；有未读时头像右下角是未读数，新消息浮在头像上方。左下角标出秘密、只读与静音 */
+function PinnedItem({ row }: { row: DialogRow }) {
+  const preview = usePreview(row)
+  const unread = useUnread(row)
+  const link = useDialogLink(row)
+  const StateIcon = row.status === 'left' ? LogOutIcon : row.kind === 'secret' ? LockIcon : row.muted === 1 ? BellOffIcon : null
+  const state = row.status === 'left' ? 'Read-only' : row.kind === 'secret' ? 'Secret chat' : 'Muted'
+  return (
+    <li className="relative min-w-0">
+      <DialogMenu
+        row={row}
+        trigger={
+          <SidebarMenuButton size="tile" {...link}>
+            <span className="relative">
+              <UserAvatar name={row.name} image={row.image} size="tile" />
+              {StateIcon && (
+                <span className="absolute -bottom-0.5 -left-0.5 grid size-6 place-items-center rounded-full bg-secondary text-secondary-foreground ring-2 ring-sidebar max-md:ring-background md:size-5">
+                  <StateIcon className="size-3.5 md:size-3" aria-label={state} />
+                </span>
+              )}
+              <span className="absolute -right-1 -bottom-0.5 rounded-full ring-2 ring-sidebar max-md:ring-background empty:hidden">
+                <UnreadBadges row={row} unread={unread} />
+              </span>
+            </span>
+            <span className="max-w-full truncate text-center font-medium">{row.name ?? ' '}</span>
+            {unread > 0 && preview && (
+              <div ref={fadeInOutMotion} className="absolute inset-x-1 top-1 flex justify-center">
+                <div className="max-w-full rounded-2xl bg-bubble px-2.5 py-1 text-xs/4 font-normal wrap-anywhere text-bubble-foreground ring-2 ring-sidebar max-md:ring-background">
+                  {/* 内边距放在外面：截断后的第三行会露在同一元素的内边距里 */}
+                  <div className="line-clamp-2">{preview}</div>
+                </div>
+              </div>
+            )}
+          </SidebarMenuButton>
+        }
+      />
+    </li>
   )
 }

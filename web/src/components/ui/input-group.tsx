@@ -12,9 +12,11 @@ const inputGroupVariants = cva(
     variants: {
       variant: {
         default: 'border border-input bg-input/30',
+        // 浮在内容上的单行输入，例如手机上对话列表底部的搜索
+        glass: 'glass h-10',
         // 聊天的输入胶囊：浮在消息上的玻璃，按内容定高，上面可以叠回复、附件等横栏。录音条取代输入框时外形不变。
         // 光标已经标明焦点，聚焦环收细
-        glass:
+        composer:
           'glass h-auto min-h-10 flex-col items-stretch justify-end has-data-[align=block-start]:rounded-3xl has-[textarea]:rounded-3xl has-[[data-slot=input-group-control]:focus-visible]:ring-1',
       },
     },

@@ -70,7 +70,7 @@ export function RecordBar({
   )
 
   return (
-    <InputGroup variant="glass" className="shrink-0">
+    <InputGroup variant="composer" className="shrink-0">
       {top && (
         <InputGroupAddon align="block-start" className="flex-col items-stretch">
           {top}

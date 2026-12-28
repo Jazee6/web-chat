@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ComponentProps } from 'react'
 import { MenuListSkeleton } from '@/components/menu-list-skeleton'
 import { Link } from '@tanstack/react-router'
 import { FileIcon, SearchIcon, XIcon } from 'lucide-react'
@@ -30,10 +30,18 @@ import { dialogNameFilter, messageSearch, type MessageHit } from './sql'
 /** 消息结果每次加载的条数 */
 const PAGE = 50
 
-/** 对话列表顶部的搜索框：Esc 清空 */
-export function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+/** 对话列表的搜索框：桌面端在顶部，手机上浮在底部（glass）；Esc 清空 */
+export function SearchField({
+  value,
+  onChange,
+  variant,
+}: {
+  value: string
+  onChange: (value: string) => void
+  variant?: ComponentProps<typeof InputGroup>['variant']
+}) {
   return (
-    <InputGroup>
+    <InputGroup variant={variant}>
       <InputGroupAddon>
         <SearchIcon />
       </InputGroupAddon>

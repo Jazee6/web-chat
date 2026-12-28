@@ -8,8 +8,8 @@ function Avatar({
   size = 'default',
   ...props
 }: AvatarPrimitive.Root.Props & {
-  /** xl：通话界面里对方的大头像 */
-  size?: 'default' | 'sm' | 'lg' | 'xl'
+  /** row：对话列表的行；tile：置顶对话的网格；xl：通话界面里对方的大头像 */
+  size?: 'default' | 'sm' | 'lg' | 'row' | 'tile' | 'xl'
 }) {
   return (
     <AvatarPrimitive.Root
@@ -17,7 +17,7 @@ function Avatar({
       data-size={size}
       className={cn(
         // isolate：描边的混合模式只作用在头像里；否则它所在的层叠上下文整个成为混合组，里面的玻璃模糊不到后面的内容
-        'group/avatar relative isolate flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=sm]:size-6 data-[size=xl]:size-24 dark:after:mix-blend-lighten',
+        'group/avatar relative isolate flex size-8 shrink-0 rounded-full select-none after:absolute after:inset-0 after:rounded-full after:border after:border-border after:mix-blend-darken data-[size=lg]:size-10 data-[size=row]:size-12 data-[size=sm]:size-6 data-[size=tile]:size-20 data-[size=xl]:size-24 md:data-[size=tile]:size-15 dark:after:mix-blend-lighten',
         className,
       )}
       {...props}
@@ -40,7 +40,7 @@ function AvatarFallback({ className, ...props }: AvatarPrimitive.Fallback.Props)
     <AvatarPrimitive.Fallback
       data-slot="avatar-fallback"
       className={cn(
-        'flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=sm]/avatar:text-xs group-data-[size=xl]/avatar:text-3xl',
+        'flex size-full items-center justify-center rounded-full bg-muted text-sm text-muted-foreground group-data-[size=row]/avatar:text-lg group-data-[size=sm]/avatar:text-xs group-data-[size=tile]/avatar:text-3xl group-data-[size=xl]/avatar:text-3xl md:group-data-[size=tile]/avatar:text-xl',
         className,
       )}
       {...props}

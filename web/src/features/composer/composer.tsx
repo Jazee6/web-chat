@@ -450,7 +450,7 @@ export function Composer({
       ) : (
         <div className="flex shrink-0 items-end gap-2">
           {attach}
-          <InputGroup ref={groupRef} variant="glass" className="flex-1">
+          <InputGroup ref={groupRef} variant="composer" className="flex-1">
             {block && (
               <InputGroupAddon align="block-start" className="flex-col items-stretch">
                 {target && <TargetBar target={target} onCancel={onCancel} />}
