@@ -13,7 +13,10 @@ function Message({ className, align = 'start', ...props }: React.ComponentProps<
     <div
       data-slot="message"
       data-align={align}
-      className={cn('group/message relative flex w-full min-w-0 gap-2 text-sm data-[align=end]:flex-row-reverse', className)}
+      className={cn(
+        'group/message relative flex w-full min-w-0 gap-2 text-sm [anchor-scope:--bubble] data-[align=end]:flex-row-reverse',
+        className,
+      )}
       {...props}
     />
   )
@@ -58,14 +61,17 @@ function MessageHeader({ className, ...props }: React.ComponentProps<'div'>) {
   )
 }
 
-/** 左拖列表时露出的时刻：在右缘外，随 --peek 移进来（祖先带 data-peek，见 message-gestures.tsx）。鼠标悬停时的是 BubbleTime */
+/**
+ * 左拖列表时露出的时刻：在右缘外，随 --peek 移进来（祖先带 data-peek，见 message-gestures.tsx）。
+ * 与气泡垂直居中，不算名字、回复引用与状态行；不支持锚点定位的浏览器上与整条消息居中。鼠标悬停时的是 BubbleTime
+ */
 function MessageTime({ className, ...props }: React.ComponentProps<'span'>) {
   return (
     <span
       data-slot="message-time"
       aria-hidden
       className={cn(
-        'pointer-events-none absolute end-0 bottom-2 hidden translate-x-[calc(100%+0.75rem+var(--peek))] text-xs text-muted-foreground tabular-nums in-data-peek:block in-data-[peek=release]:transition-transform in-data-[peek=release]:duration-standard',
+        'pointer-events-none absolute end-0 top-1/2 hidden translate-x-[calc(100%+0.75rem+var(--peek))] -translate-y-1/2 supports-[anchor-scope:--bubble]:top-[anchor(--bubble_center,50%)] text-xs text-muted-foreground tabular-nums in-data-peek:block in-data-[peek=release]:transition-transform in-data-[peek=release]:duration-standard',
         className,
       )}
       {...props}
